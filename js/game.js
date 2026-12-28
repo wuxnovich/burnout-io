@@ -2984,6 +2984,12 @@ initCosmeticsPickers();
 initSnow();
 document.getElementById('ingameSettingsIcon').style.display = 'none';
 
+// На телефоне нет клавиатуры: подсказка про Enter и Esc не нужна.
+if (IS_TOUCH) {
+  const resultHint = document.querySelector('#resultModal .modal-hint');
+  if (resultHint) resultHint.style.display = 'none';
+}
+
 const savedNick = (() => {
   try { return localStorage.getItem('burnout_nick') || ''; } catch (e) { return ''; }
 })();
