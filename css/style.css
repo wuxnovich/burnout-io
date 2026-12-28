@@ -801,46 +801,46 @@ body.in-yandex .rules-card {
 @media (orientation: landscape) and (max-height: 520px) {
   #ingameSettingsIcon {
     top: calc(6px + env(safe-area-inset-top, 0px));
-    right: calc(6px + env(safe-area-inset-right, 0px));
-    width: 32px;
-    height: 32px;
+    right: calc(8px + env(safe-area-inset-right, 0px));
+    width: 40px;
+    height: 40px;
   }
-  #ingameSettingsIcon svg { width: 17px; height: 17px; }
+  #ingameSettingsIcon svg { width: 20px; height: 20px; }
   #rightPanel {
-    top: calc(44px + env(safe-area-inset-top, 0px));
-    right: calc(6px + env(safe-area-inset-right, 0px));
-    width: 124px;
-    gap: 4px;
+    top: calc(50px + env(safe-area-inset-top, 0px));
+    right: calc(8px + env(safe-area-inset-right, 0px));
+    width: 170px;
+    gap: 6px;
   }
-  #leaderboard { padding: 6px 8px; font-size: 10px; }
-  #leaderboard h3 { font-size: 8px; margin-bottom: 3px; letter-spacing: 1px; }
-  .lb-row { padding: 1px 0; gap: 6px; }
-  .lb-rank { width: 16px; }
+  #leaderboard { padding: 8px 12px; font-size: 12px; border-radius: 12px; }
+  #leaderboard h3 { font-size: 10px; margin-bottom: 5px; letter-spacing: 1.2px; }
+  .lb-row { padding: 2px 0; gap: 8px; }
+  .lb-rank { width: 20px; }
   #deathFeedCard { display: none; }
   #minimapWrap {
-    width: 84px; height: 84px;
-    right: calc(6px + env(safe-area-inset-right, 0px));
-    bottom: calc(6px + env(safe-area-inset-bottom, 0px));
+    width: 124px; height: 124px;
+    right: calc(8px + env(safe-area-inset-right, 0px));
+    bottom: calc(8px + env(safe-area-inset-bottom, 0px));
   }
   #tempBarWrap {
     width: 30vw; max-width: 260px;
-    height: 16px;
-    bottom: calc(6px + env(safe-area-inset-bottom, 0px));
+    height: 18px;
+    bottom: calc(8px + env(safe-area-inset-bottom, 0px));
     border-width: 1px;
   }
-  #tempLabel { bottom: calc(24px + env(safe-area-inset-bottom, 0px)); font-size: 11px; }
+  #tempLabel { bottom: calc(28px + env(safe-area-inset-bottom, 0px)); font-size: 12px; }
   #joystick {
-    left: calc(10px + env(safe-area-inset-left, 0px));
-    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
-    width: 96px;
-    height: 96px;
+    left: calc(14px + env(safe-area-inset-left, 0px));
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+    width: 136px;
+    height: 136px;
   }
-  .joy-knob { width: 40px; height: 40px; margin: -20px 0 0 -20px; }
+  .joy-knob { width: 60px; height: 60px; margin: -30px 0 0 -30px; }
   #dashBtn {
-    width: 56px; height: 56px;
-    font-size: 9px;
-    right: calc(96px + env(safe-area-inset-right, 0px));
-    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    width: 84px; height: 84px;
+    font-size: 12px;
+    right: calc(140px + env(safe-area-inset-right, 0px));
+    bottom: calc(18px + env(safe-area-inset-bottom, 0px));
   }
 
   #mainMenu { padding: 8px; }
