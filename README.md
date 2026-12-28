@@ -7,7 +7,7 @@
 
 ## Играть
 
-Открыть `index.html` или GitHub Pages: https://yaroslavruzmantv-cmd.github.io/burnout-io/
+Открыть `index.html` или GitHub Pages: https://wuxnovich.github.io/burnout-io/
 
 ## Структура
 
