@@ -2162,6 +2162,9 @@ let currentNick = 'Игрок';
 let paused = false;
 let reviveUsed = false;
 let adPausedGame = false;
+let gamesSinceAd = 0;
+let gameStartingWithAd = false;
+const AD_EVERY_GAMES = 3;
 
 // Мосты для внешних модулей (mobile.js, yandex.js)
 window.getGameState = function () {
@@ -2177,11 +2180,13 @@ window.getGameState = function () {
 
 window.onAdOpen = function () {
   adPausedGame = running && !paused && !gameEnded;
-  paused = true;
+  if (adPausedGame) paused = true;
+  muteAudio();
   YandexSDK.gameplayStop();
 };
 
 window.onAdClose = function () {
+  unmuteAudio();
   if (adPausedGame) {
     paused = false;
     lastTime = performance.now();
@@ -2248,6 +2253,7 @@ function initGame() {
   paused = false;
   gameEnded = false;
   reviveUsed = false;
+  gamesSinceAd++;
   streamTimer = 0;
   gameStartTime = performance.now();
   document.getElementById('resultModal').classList.remove('show');
@@ -2259,7 +2265,24 @@ function initGame() {
   syncBackGuard();
 }
 
+// Фулскрин между играми: показываем после каждых трёх матчей,
+// если предыдущий ролик уже закрыт.
+function continueAfterAd(cb) {
+  if (gameStartingWithAd) return;
+  if (!YandexSDK.isAvailable() || gamesSinceAd < AD_EVERY_GAMES) {
+    cb();
+    return;
+  }
+  gameStartingWithAd = true;
+  gamesSinceAd = 0;
+  YandexSDK.showFullscreenAd(() => {
+    gameStartingWithAd = false;
+    cb();
+  });
+}
+
 function restartGame() {
+  if (gameStartingWithAd || YandexSDK.isAdInProgress()) return;
   if (!player) {
     startFromMenu();
     return;
@@ -2267,15 +2290,13 @@ function restartGame() {
   initAudio();
   YandexSDK.gameplayStop();
   const go = () => {
+    // Если игрок за время рекламы вышел в меню, матч не запускаем.
+    if (!document.getElementById('mainMenu').classList.contains('hidden')) return;
     initGame();
     lastTime = performance.now();
     startLoop();
   };
-  if (YandexSDK.canShowFullscreenAd()) {
-    YandexSDK.showFullscreenAd(() => go());
-  } else {
-    go();
-  }
+  continueAfterAd(go);
 }
 
 function onRestartFromResult() {
@@ -2317,13 +2338,16 @@ function startFromMenu() {
   currentNick = nick;
   try { localStorage.setItem('burnout_nick', nick); } catch (e) {}
 
-  document.getElementById('mainMenu').classList.add('hidden');
-  document.getElementById('ingameSettingsIcon').style.display = 'flex';
-  initGame();
-  updateSnow();
-  lastTime = performance.now();
-  startLoop();
-  YandexSDK.ready();
+  if (gameStartingWithAd || YandexSDK.isAdInProgress()) return;
+  continueAfterAd(() => {
+    document.getElementById('mainMenu').classList.add('hidden');
+    document.getElementById('ingameSettingsIcon').style.display = 'flex';
+    initGame();
+    updateSnow();
+    lastTime = performance.now();
+    startLoop();
+    YandexSDK.ready();
+  });
 }
 
 // ===== Кнопка «Назад» на телефоне =====
@@ -2511,6 +2535,7 @@ function grantRevive() {
   reviveUsed = true;
   player.dead = false;
   player.deathCause = null;
+  player.lastAttacker = null;
   player.hp = MAX_HP;
   player.temp = 0;
   player.invuln = 2.5;
@@ -2518,6 +2543,8 @@ function grantRevive() {
   running = true;
   paused = false;
   document.getElementById('resultModal').classList.remove('show');
+  document.getElementById('mainMenu').classList.add('hidden');
+  document.getElementById('ingameSettingsIcon').style.display = 'flex';
   YandexSDK.gameplayStart();
   lastTime = performance.now();
   startLoop();
@@ -2525,7 +2552,7 @@ function grantRevive() {
 }
 
 function tryReviveWithAd() {
-  if (reviveUsed) return;
+  if (reviveUsed || gameStartingWithAd || YandexSDK.isAdInProgress()) return;
   const btn = document.getElementById('btnRevive');
   if (btn) btn.disabled = true;
   const done = () => { if (btn) btn.disabled = false; };

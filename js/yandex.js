@@ -2,15 +2,11 @@
 // Все обращения к SDK собраны здесь. Если SDK нет (локальный запуск),
 // игра работает как обычная веб-страница.
 const YandexSDK = (() => {
-  const AD_COOLDOWN_MS = 60000;
-  const MIN_AD_DELAY_MS = 60000;
-
   let sdk = null;
   let player = null;
   let initPromise = null;
   let readySent = false;
   let adInProgress = false;
-  let lastAdTime = Date.now();
 
   function init() {
     if (initPromise) return initPromise;
@@ -96,32 +92,46 @@ const YandexSDK = (() => {
     return 'ru';
   }
 
+  function isAdInProgress() {
+    return adInProgress;
+  }
+
+  // Частоту показов фулскрина контролирует сама платформа Яндекс Игр.
   function canShowFullscreenAd() {
-    if (!sdk || !sdk.adv || adInProgress) return false;
-    const now = Date.now();
-    return now - lastAdTime >= AD_COOLDOWN_MS && now - lastAdTime >= MIN_AD_DELAY_MS;
+    return !!(sdk && sdk.adv && sdk.adv.showFullscreenAdv && !adInProgress);
   }
 
   function showFullscreenAd(onCloseCb) {
-    if (!sdk || !sdk.adv || adInProgress) {
+    if (!canShowFullscreenAd()) {
       if (onCloseCb) onCloseCb(false);
       return;
     }
     let finished = false;
+    let opened = false;
+    let stuckTimer = 0;
     const finish = (wasShown) => {
       if (finished) return;
       finished = true;
+      clearTimeout(stuckTimer);
       adInProgress = false;
       if (onCloseCb) onCloseCb(wasShown);
     };
     adInProgress = true;
-    lastAdTime = Date.now();
     gameplayStop();
     if (typeof window.onAdOpen === 'function') window.onAdOpen();
+    // Страховка: если SDK не ответил и ролик не открылся, не даём игре зависнуть.
+    stuckTimer = setTimeout(() => {
+      if (opened || finished) return;
+      if (typeof window.onAdClose === 'function') window.onAdClose();
+      finish(false);
+    }, 15000);
     try {
       sdk.adv.showFullscreenAdv({
         callbacks: {
-          onOpen: () => {},
+          onOpen: () => {
+            opened = true;
+            clearTimeout(stuckTimer);
+          },
           onClose: (wasShown) => {
             if (typeof window.onAdClose === 'function') window.onAdClose();
             finish(wasShown);
@@ -139,29 +149,41 @@ const YandexSDK = (() => {
   }
 
   function showRewardedAd(onReward, onClose) {
-    if (!sdk || !sdk.adv || adInProgress) {
+    if (!sdk || !sdk.adv || !sdk.adv.showRewardedVideo || adInProgress) {
       if (onClose) onClose();
       return;
     }
     let finished = false;
     let rewarded = false;
+    let opened = false;
+    let stuckTimer = 0;
     const finish = () => {
       if (finished) return;
       finished = true;
+      clearTimeout(stuckTimer);
       adInProgress = false;
+      // Награда только после просмотра и закрытия ролика.
+      if (rewarded && onReward) onReward();
       if (onClose) onClose();
     };
     adInProgress = true;
-    lastAdTime = Date.now();
     gameplayStop();
     if (typeof window.onAdOpen === 'function') window.onAdOpen();
+    // Страховка: если SDK не ответил и ролик не открылся, возвращаем кнопку.
+    stuckTimer = setTimeout(() => {
+      if (opened || finished) return;
+      if (typeof window.onAdClose === 'function') window.onAdClose();
+      finish();
+    }, 15000);
     try {
       sdk.adv.showRewardedVideo({
         callbacks: {
-          onOpen: () => {},
+          onOpen: () => {
+            opened = true;
+            clearTimeout(stuckTimer);
+          },
           onRewarded: () => {
             rewarded = true;
-            if (onReward) onReward();
           },
           onClose: () => {
             if (typeof window.onAdClose === 'function') window.onAdClose();
@@ -169,7 +191,6 @@ const YandexSDK = (() => {
           },
           onError: () => {
             if (typeof window.onAdClose === 'function') window.onAdClose();
-            if (!rewarded && onReward) onReward();
             finish();
           }
         }
@@ -186,6 +207,7 @@ const YandexSDK = (() => {
     gameplayStart,
     gameplayStop,
     isAvailable,
+    isAdInProgress,
     getPlayerName,
     getLang,
     canShowFullscreenAd,
