@@ -128,6 +128,12 @@
       </select>
     </div>
 
+    <!-- Полноэкранный режим: показываем только на телефоне, где он поддерживается. -->
+    <div class="setting-row" id="fullscreenRow" hidden>
+      <label data-i18n="fullscreenLabel">Полноэкранный режим</label>
+      <div id="toggleFullscreen" class="toggle" onclick="toggleFullscreen(this)"></div>
+    </div>
+
     <div class="settings-section-title" data-i18n="secVolume">Громкость звуков</div>
     <div class="slider-row">
       <label for="volDash" data-i18n="volDash">Рывок</label>

@@ -119,6 +119,7 @@ const TRAIL_STYLES = {
 const DEFAULT_SETTINGS = {
   lang: 'en',
   controls: IS_TOUCH ? 'joystick' : 'mouse',
+  fullscreen: false,
   volDash: 0.8,
   volCollision: 0.7,
   volKill: 0.85,
@@ -205,6 +206,85 @@ function normalizeControls() {
   }
 }
 
+// ===== Полноэкранный режим (в настройках на телефоне) =====
+// Доступен не во всех браузерах: на iPhone Safari его нет, поэтому строку прячем.
+function fullscreenSupported() {
+  const root = document.documentElement;
+  return !!(root.requestFullscreen || root.webkitRequestFullscreen) &&
+    !!(document.exitFullscreen || document.webkitExitFullscreen || document.webkitCancelFullScreen);
+}
+
+function isFullscreen() {
+  return !!(document.fullscreenElement || document.webkitFullscreenElement);
+}
+
+function lockLandscapeInFullscreen() {
+  try {
+    if (screen.orientation && typeof screen.orientation.lock === 'function') {
+      const p = screen.orientation.lock('landscape');
+      if (p && p.catch) p.catch(() => {});
+    }
+  } catch (e) {}
+}
+
+function enterFullscreen() {
+  if (!fullscreenSupported() || isFullscreen()) return;
+  const root = document.documentElement;
+  const req = root.requestFullscreen || root.webkitRequestFullscreen;
+  try {
+    const p = req.call(root);
+    if (p && typeof p.then === 'function') {
+      p.then(lockLandscapeInFullscreen).catch(() => syncFullscreenUI());
+    } else {
+      setTimeout(lockLandscapeInFullscreen, 100);
+    }
+  } catch (e) {
+    syncFullscreenUI();
+  }
+}
+
+function exitFullscreen() {
+  if (!isFullscreen()) return;
+  const exit = document.exitFullscreen || document.webkitExitFullscreen || document.webkitCancelFullScreen;
+  if (!exit) return;
+  try {
+    const p = exit.call(document);
+    if (p && p.catch) p.catch(() => {});
+  } catch (e) {}
+}
+
+function syncFullscreenUI() {
+  settings.fullscreen = isFullscreen();
+  const toggle = document.getElementById('toggleFullscreen');
+  if (toggle) toggle.classList.toggle('on', settings.fullscreen);
+}
+
+// Вызывается по нажатию на переключатель в настройках.
+function toggleFullscreen() {
+  if (isFullscreen()) {
+    exitFullscreen();
+  } else {
+    enterFullscreen();
+  }
+}
+
+function initFullscreenSetting() {
+  const row = document.getElementById('fullscreenRow');
+  if (row) row.hidden = !(IS_TOUCH && fullscreenSupported());
+  const evt = 'onfullscreenchange' in document ? 'fullscreenchange' : 'webkitfullscreenchange';
+  document.addEventListener(evt, () => {
+    syncFullscreenUI();
+    saveSettings();
+  });
+  // Если игрок включил полный экран раньше, включаем его снова при первом касании.
+  // Браузер разрешает это только после действия пользователя.
+  if (IS_TOUCH && settings.fullscreen && fullscreenSupported()) {
+    window.addEventListener('pointerdown', () => {
+      if (settings.fullscreen && !isFullscreen()) enterFullscreen();
+    }, { once: true });
+  }
+}
+
 // Короткая обёртка над словарём. Если i18n.js нет, вернётся ключ.
 function t(key, vars) {
   return window.I18N ? I18N.t(key, vars) : key;
@@ -279,6 +359,8 @@ function applySettingsToUI() {
   document.getElementById('toggleDamageNumbers').classList.toggle('on', settings.dmgNumbers);
   document.getElementById('toggleGrid').classList.toggle('on', settings.grid);
   document.getElementById('toggleBob').classList.toggle('on', settings.bob);
+  const fullscreenToggle = document.getElementById('toggleFullscreen');
+  if (fullscreenToggle) fullscreenToggle.classList.toggle('on', !!settings.fullscreen);
 
   document.querySelectorAll('.color-swatch').forEach(el => {
     el.classList.toggle('selected', el.dataset.color === settings.color);
@@ -316,6 +398,7 @@ function toggleSetting(el, key) {
 }
 
 function resetSettings() {
+  exitFullscreen();
   settings = { ...DEFAULT_SETTINGS };
   saveSettings();
   if (window.I18N) I18N.setLang(settings.lang);
@@ -2881,6 +2964,7 @@ function loop(time) {
 
 // ===== Инициализация =====
 loadSettings();
+initFullscreenSetting();
 
 // Смена языка: обновляем тексты, которые строит JS, а не разметка.
 window.onLanguageChanged = function () {

@@ -377,6 +377,7 @@ canvas#canvas { display: block; position: fixed; inset: 0; touch-action: none; }
   display: flex; justify-content: space-between; align-items: center;
   padding: 6px 0; gap: 12px;
 }
+.setting-row[hidden] { display: none; }
 .setting-row label { font-size: 14px; color: rgba(255,255,255,0.85); cursor: pointer; }
 .setting-select {
   background: rgba(0,0,0,0.45);
