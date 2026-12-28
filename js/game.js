@@ -1296,9 +1296,10 @@ function drawAccessory(p, x, y, r) {
       // Белая опушка: нижняя дуга повторяет край фишки, не вылезая за неё.
       ctx.fillStyle = '#f6f7ff';
       ctx.beginPath();
-      ctx.ellipse(x, y - r * 0.4, r * 0.9, r * 0.25, 0, Math.PI, 0, true);
-      ctx.lineTo(x + r * 0.9, y - r * 0.7);
-      ctx.ellipse(x, y - r * 0.7, r * 0.9, r * 0.18, 0, 0, Math.PI, true);
+      // Нижние углы опушки меньше ширины фишки, поэтому не выпирают за её край.
+      ctx.ellipse(x, y - r * 0.4, r * 0.84, r * 0.25, 0, Math.PI, 0, true);
+      ctx.lineTo(x + r * 0.84, y - r * 0.7);
+      ctx.ellipse(x, y - r * 0.7, r * 0.84, r * 0.18, 0, 0, Math.PI, true);
       ctx.closePath();
       ctx.fill();
       // Помпон на загнутом кончике.
