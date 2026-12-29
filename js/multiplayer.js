@@ -43,8 +43,9 @@
       const saved = localStorage.getItem('burnout_mp_url');
       if (saved) return saved;
     } catch (e) {}
-    if (location.protocol === 'file:' ||
-        /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
+    // Локальный сервер — только для разработки на localhost.
+    // Если index.html открыт прямо с диска (file:), идём на боевой сервер.
+    if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
       return 'ws://localhost:8080';
     }
     return DEFAULT_SERVER;
