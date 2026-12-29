@@ -151,6 +151,7 @@ const DEFAULT_SETTINGS = {
   lang: 'en',
   controls: IS_TOUCH ? 'joystick' : 'mouse',
   fullscreen: false,
+  volClick: 0.7,
   volDash: 0.8,
   volCollision: 0.7,
   volKill: 0.85,
@@ -333,6 +334,7 @@ function loadSettings() {
         settings.controls = 'joystick';
       }
       if (parsed.sound === false) {
+        settings.volClick = 0;
         settings.volDash = 0;
         settings.volCollision = 0;
         settings.volKill = 0;
@@ -379,6 +381,7 @@ function applySettingsToUI() {
   if (controlSelect) controlSelect.value = settings.controls;
   const langSelect = document.getElementById('langSelect');
   if (langSelect) langSelect.value = settings.lang;
+  updateSliderUI('volClick', settings.volClick);
   updateSliderUI('volDash', settings.volDash);
   updateSliderUI('volCollision', settings.volCollision);
   updateSliderUI('volKill', settings.volKill);
@@ -449,7 +452,7 @@ document.addEventListener('change', e => {
   }
 });
 
-const sliderIds = ['volDash', 'volCollision', 'volKill', 'volBurnout'];
+const sliderIds = ['volClick', 'volDash', 'volCollision', 'volKill', 'volBurnout'];
 sliderIds.forEach(id => {
   const el = document.getElementById(id);
   if (!el) return;
@@ -740,7 +743,50 @@ function playBurnoutSound(victimIsPlayer = false, volume = 1, isBot = false) {
   osc.stop(now + 0.52);
 }
 
+// Короткий звук нажатия кнопок меню и переключателей.
+function playUiClickSound() {
+  if (!audioCtx || !audioMaster) return;
+  if (settings.volClick <= 0.01) return;
+  const now = audioCtx.currentTime;
+  const vol = 0.2 * settings.volClick;
+
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = 'triangle';
+  osc.frequency.setValueAtTime(640, now);
+  osc.frequency.exponentialRampToValueAtTime(920, now + 0.05);
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.exponentialRampToValueAtTime(vol, now + 0.006);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.085);
+  osc.connect(gain);
+  gain.connect(audioMaster);
+  osc.start(now);
+  osc.stop(now + 0.09);
+
+  const osc2 = audioCtx.createOscillator();
+  const gain2 = audioCtx.createGain();
+  osc2.type = 'sine';
+  osc2.frequency.setValueAtTime(1320, now);
+  gain2.gain.setValueAtTime(vol * 0.35, now);
+  gain2.gain.exponentialRampToValueAtTime(0.0001, now + 0.045);
+  osc2.connect(gain2);
+  gain2.connect(audioMaster);
+  osc2.start(now);
+  osc2.stop(now + 0.05);
+}
+
+// Один обработчик на все кнопки интерфейса: звук играет до их действия.
+document.addEventListener('click', e => {
+  const target = e.target;
+  if (!target || !target.closest) return;
+  const el = target.closest('button, .color-swatch, .settings-icon, .toggle, .cos-item');
+  if (!el || el.id === 'dashBtn') return;
+  initAudio();
+  playUiClickSound();
+}, true);
+
 // ===== Имена ботов =====
+
 const NAME_SYLLABLES_START = [
   'ka', 'zo', 've', 'mi', 'ra', 'te', 'lu', 'no', 'si', 'da', 'fe', 'gu', 'hi', 'jo',
   'ko', 'le', 'mo', 'na', 'pe', 'qi', 'ru', 'sa', 'tu', 'vi', 'wa', 'xe', 'ya', 'ze',
@@ -906,6 +952,33 @@ function touchMoveVector() {
 function dashPressed() {
   const requested = typeof consumeDashRequest === 'function' && consumeDashRequest();
   return !!keys['Space'] || !!requested;
+}
+
+// Ввод игрока одним объектом. Нужен мультиплееру: тот же ввод идёт на сервер.
+function readLocalInput() {
+  let moveX = 0, moveY = 0;
+  if (settings.controls === 'keyboard') {
+    let kx = 0, ky = 0;
+    if (keys['KeyW'] || keys['ArrowUp']) ky -= 1;
+    if (keys['KeyS'] || keys['ArrowDown']) ky += 1;
+    if (keys['KeyA'] || keys['ArrowLeft']) kx -= 1;
+    if (keys['KeyD'] || keys['ArrowRight']) kx += 1;
+    if (kx !== 0 || ky !== 0) {
+      const len = Math.hypot(kx, ky);
+      moveX = kx / len;
+      moveY = ky / len;
+    }
+  } else if (settings.controls === 'joystick' || settings.controls === 'tap') {
+    const t = touchMoveVector();
+    if (t.active) { moveX = t.x; moveY = t.y; }
+  } else {
+    const dx = mouse.x - W / 2;
+    const dy = mouse.y - H / 2;
+    const d = Math.hypot(dx, dy);
+    if (d > 3) { moveX = dx / d; moveY = dy / d; }
+  }
+  const edge = typeof consumeDashRequest === 'function' && consumeDashRequest();
+  return { x: moveX, y: moveY, dash: !!keys['Space'] || !!edge };
 }
 
 // ===== Эффекты =====
@@ -1938,6 +2011,12 @@ class Player {
     this.targetY = y;
     this.botWantDash = false;
     this.botAttackMode = false;
+    this.remote = false;
+    this.mpControlled = false;
+    this.tx = x;
+    this.ty = y;
+    this.ttemp = 0;
+    this.wasDashing = false;
 
     this.interestAngle = Math.random() * Math.PI * 2;
     this.interestTimer = rand(2, 5);
@@ -1973,7 +2052,7 @@ class Player {
     return base * (1 + heatRatio * 0.45);
   }
 
-  update(dt, zones, heals) {
+  update(dt, zones, heals, inputOverride) {
     if (this.dead) return;
     this.survivalTime += dt;
     if (this.invuln > 0) this.invuln -= dt;
@@ -1986,30 +2065,37 @@ class Player {
     let wantDash = false;
 
     if (this.isPlayer) {
-      if (settings.controls === 'keyboard') {
-        let kx = 0, ky = 0;
-        if (keys['KeyW'] || keys['ArrowUp']) ky -= 1;
-        if (keys['KeyS'] || keys['ArrowDown']) ky += 1;
-        if (keys['KeyA'] || keys['ArrowLeft']) kx -= 1;
-        if (keys['KeyD'] || keys['ArrowRight']) kx += 1;
-        if (kx !== 0 || ky !== 0) {
-          const len = Math.hypot(kx, ky);
-          moveX = kx / len;
-          moveY = ky / len;
-        }
-      } else if (settings.controls === 'joystick' || settings.controls === 'tap') {
-        const t = touchMoveVector();
-        if (t.active) {
-          moveX = t.x;
-          moveY = t.y;
-        }
+      if (inputOverride) {
+        // Готовый ввод: его же отправляем на сервер мультиплеера.
+        moveX = inputOverride.x;
+        moveY = inputOverride.y;
+        wantDash = !!inputOverride.dash;
       } else {
-        const dx = mouse.x - W / 2;
-        const dy = mouse.y - H / 2;
-        const d = Math.hypot(dx, dy);
-        if (d > 3) { moveX = dx / d; moveY = dy / d; }
+        if (settings.controls === 'keyboard') {
+          let kx = 0, ky = 0;
+          if (keys['KeyW'] || keys['ArrowUp']) ky -= 1;
+          if (keys['KeyS'] || keys['ArrowDown']) ky += 1;
+          if (keys['KeyA'] || keys['ArrowLeft']) kx -= 1;
+          if (keys['KeyD'] || keys['ArrowRight']) kx += 1;
+          if (kx !== 0 || ky !== 0) {
+            const len = Math.hypot(kx, ky);
+            moveX = kx / len;
+            moveY = ky / len;
+          }
+        } else if (settings.controls === 'joystick' || settings.controls === 'tap') {
+          const t = touchMoveVector();
+          if (t.active) {
+            moveX = t.x;
+            moveY = t.y;
+          }
+        } else {
+          const dx = mouse.x - W / 2;
+          const dy = mouse.y - H / 2;
+          const d = Math.hypot(dx, dy);
+          if (d > 3) { moveX = dx / d; moveY = dy / d; }
+        }
+        wantDash = dashPressed();
       }
-      wantDash = dashPressed();
     } else {
       this.thinkTimer -= dt;
       this.interestTimer -= dt;
@@ -2081,10 +2167,15 @@ class Player {
     }
 
     if (this.temp >= BURNOUT_TEMP) {
-      this.dead = true;
-      this.deathCause = 'burnout';
-      onPlayerDeath(this, 'burnout', null);
-      return;
+      if (this.mpControlled) {
+        // В мультиплеере смерть решает сервер.
+        this.temp = BURNOUT_TEMP;
+      } else {
+        this.dead = true;
+        this.deathCause = 'burnout';
+        onPlayerDeath(this, 'burnout', null);
+        return;
+      }
     }
 
     let coolRate = COOL_RATE;
@@ -2303,8 +2394,8 @@ class Player {
     ctx.fillStyle = bodyGrad;
     ctx.fill();
 
-    ctx.lineWidth = this.isPlayer ? 3 : 1.5;
-    ctx.strokeStyle = this.isPlayer ? 'rgba(255,255,255,0.85)' : 'rgba(0,0,0,0.45)';
+    ctx.lineWidth = (this.isPlayer || this.remote) ? 3 : 1.5;
+    ctx.strokeStyle = (this.isPlayer || this.remote) ? 'rgba(255,255,255,0.85)' : 'rgba(0,0,0,0.45)';
     ctx.stroke();
 
     ctx.beginPath();
@@ -2317,7 +2408,7 @@ class Player {
     ctx.fillStyle = 'rgba(255,255,255,0.3)';
     ctx.fill();
 
-    if (!this.isPlayer && this.botAttackMode) {
+    if (!this.isPlayer && !this.remote && this.botAttackMode) {
       ctx.beginPath();
       ctx.arc(this.x, drawY, r + 4, 0, Math.PI * 2);
       ctx.strokeStyle = `rgba(255, 70, 70, ${0.3 + heatRatio * 0.5})`;
@@ -2586,7 +2677,8 @@ window.getGameState = function () {
     gameEnded,
     started: !!player,
     controls: settings.controls,
-    inMenu: !document.getElementById('mainMenu').classList.contains('hidden')
+    inMenu: !document.getElementById('mainMenu').classList.contains('hidden'),
+    multiplayer: !!(window.Multiplayer && Multiplayer.active)
   };
 };
 
@@ -2731,8 +2823,8 @@ function clearNickError() {
   showNickError('');
 }
 
-function startFromMenu() {
-  initAudio();
+// Проверяет ник из меню и запоминает его. Возвращает null, если ник неверный.
+function readNickFromMenu() {
   const input = document.getElementById('nickInput');
   const raw = input ? input.value : '';
   const check = window.Nickname
@@ -2740,7 +2832,7 @@ function startFromMenu() {
     : { ok: true, value: String(raw || '') };
   if (!check.ok) {
     showNickError(t(check.error));
-    return;
+    return null;
   }
   clearNickError();
   if (input && input.value !== check.value) input.value = check.value;
@@ -2749,6 +2841,13 @@ function startFromMenu() {
   nick = nick.slice(0, 14);
   currentNick = nick;
   try { localStorage.setItem('burnout_nick', nick); } catch (e) {}
+  return nick;
+}
+
+function startFromMenu() {
+  initAudio();
+  const nick = readNickFromMenu();
+  if (nick === null) return;
 
   if (gameStartingWithAd || YandexSDK.isAdInProgress()) return;
   continueAfterAd(() => {
@@ -2759,6 +2858,25 @@ function startFromMenu() {
     lastTime = performance.now();
     startLoop();
     YandexSDK.ready();
+  });
+}
+
+// ===== Мультиплеер: вход из меню =====
+function startMultiplayerFromMenu() {
+  initAudio();
+  const nick = readNickFromMenu();
+  if (nick === null) return;
+  if (!window.Multiplayer) return;
+  document.getElementById('mainMenu').classList.add('hidden');
+  document.getElementById('ingameSettingsIcon').style.display = 'flex';
+  document.getElementById('resultModal').classList.remove('show');
+  updateSnow();
+  Multiplayer.start({
+    name: nick,
+    color: settings.color,
+    head: settings.head,
+    trail: settings.trail,
+    dash: settings.dash
   });
 }
 
@@ -2862,6 +2980,7 @@ function closeRules() {
 
 function openPauseMenu() {
   if (!running || gameEnded) return;
+  if (window.Multiplayer && Multiplayer.active) Multiplayer.sendNeutralInput();
   paused = true;
   document.getElementById('pauseModal').classList.add('show');
   YandexSDK.gameplayStop();
@@ -2879,6 +2998,7 @@ function closePauseMenu() {
 }
 
 function exitToMainMenu() {
+  if (window.Multiplayer) Multiplayer.disconnect();
   const wasRunning = running;
   paused = false;
   running = false;
@@ -3147,6 +3267,15 @@ function render() {
 
   if (settings.grid) drawGrid(camX, camY, zoom);
 
+  // В мультиплеере арена конечная: показываем её границу.
+  if (window.Multiplayer && Multiplayer.active) {
+    ctx.beginPath();
+    ctx.arc(0, 0, Multiplayer.arenaRadius, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(247, 183, 49, 0.3)';
+    ctx.lineWidth = 8;
+    ctx.stroke();
+  }
+
   // Видимая область в мировых координатах: всё за её краем не рисуем.
   const halfW = W / 2 / zoom;
   const halfH = H / 2 / zoom;
@@ -3391,6 +3520,12 @@ function loop(time) {
   const dt = Math.min((time - lastTime) / 1000, 0.05);
   lastTime = time;
 
+  // Мультиплеер: свой кадр (сервер считает бой и смерти).
+  if (window.Multiplayer && Multiplayer.active) {
+    Multiplayer.frame(dt, time);
+    return;
+  }
+
   for (const z of zones) z.update(dt);
   for (const h of heals) h.update(dt);
   for (const p of players) p.update(dt, zones, heals);
@@ -3424,6 +3559,9 @@ window.onLanguageChanged = function () {
   initControlSelect();
   initCosmeticsPickers();
   applySettingsToUI();
+  if (window.Multiplayer && typeof Multiplayer.onLanguageChanged === 'function') {
+    Multiplayer.onLanguageChanged();
+  }
 };
 
 if (window.I18N) I18N.setLang(settings.lang);

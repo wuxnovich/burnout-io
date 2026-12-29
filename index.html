@@ -90,6 +90,7 @@
 
         <div class="menu-buttons">
       <button class="menu-btn-cosmetics" onclick="openCosmetics()" data-i18n="btnCosmetics">Косметика</button>
+      <button class="menu-btn-multi" onclick="startMultiplayerFromMenu()" data-i18n="btnMultiplayer">Мультиплеер</button>
       <button class="menu-btn-play" onclick="startFromMenu()" data-i18n="btnPlay">Играть</button>
       <button class="menu-btn-rules" onclick="openRules()" data-i18n="btnRules">Правила игры</button>
     </div>
@@ -141,6 +142,11 @@
     </div>
 
     <div class="settings-section-title" data-i18n="secVolume">Громкость звуков</div>
+    <div class="slider-row">
+      <label for="volClick" data-i18n="volClick">Кнопки</label>
+      <input type="range" id="volClick" class="vol-slider" min="0" max="100" value="70">
+      <span class="vol-val" id="volClickVal">70%</span>
+    </div>
     <div class="slider-row">
       <label for="volDash" data-i18n="volDash">Рывок</label>
       <input type="range" id="volDash" class="vol-slider" min="0" max="100" value="80">
@@ -253,11 +259,32 @@
   </div>
 </div>
 
+<div id="mpBadge"></div>
+
+<div id="mpRespawn">
+  <div class="mp-respawn-card">
+    <div class="mp-respawn-title" data-i18n="mpDead">Вы погибли</div>
+    <div class="mp-respawn-text"><span data-i18n="mpRespawnIn">Возрождение через</span> <span id="mpRespawnSec">3</span></div>
+  </div>
+</div>
+
+<div id="mpStatus">
+  <div class="mp-status-card">
+    <h2 data-i18n="mpTitle">Мультиплеер</h2>
+    <div id="mpStatusText" class="mp-status-text"></div>
+    <div class="mp-status-actions">
+      <button id="mpRetryBtn" class="menu-btn-play" onclick="Multiplayer.retry()" data-i18n="mpRetry">Повторить</button>
+      <button class="menu-btn-rules" onclick="exitToMainMenu()" data-i18n="mpBackMenu">В главное меню</button>
+    </div>
+  </div>
+</div>
+
 <script src="js/i18n.js"></script>
 <script src="js/nickname.js"></script>
 <script src="js/snow.js"></script>
 <script src="js/yandex.js"></script>
 <script src="js/mobile.js"></script>
+<script src="js/multiplayer.js"></script>
 <script src="js/game.js"></script>
 </body>
 </html>

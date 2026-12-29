@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: burnout-io-mp
+    runtime: node
+    plan: free
+    region: frankfurt
+    rootDir: server
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
