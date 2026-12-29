@@ -534,7 +534,7 @@
     updateEffects(dt);
     render();
     frameCounter++;
-    if (frameCounter % 2 === 0) renderMinimap();
+    if (frameCounter % MINIMAP_EVERY === 0) renderMinimap();
     updateHUD(dt);
     if (player.dead) updateRespawnText();
   }

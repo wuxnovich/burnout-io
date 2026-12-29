@@ -44,6 +44,10 @@ const EXTRA_SPAWN_RADIUS = 2600;
 
 const MINIMAP_SIZE = 180;
 const MINIMAP_RANGE = 2200;
+const MINIMAP_EVERY = MOBILE ? 3 : 2; // как часто перерисовывать мини-карту (в кадрах)
+
+// Лимит частиц: на телефоне их меньше, чтобы не терять кадры.
+const MAX_PARTICLES = MOBILE ? 220 : 420;
 
 const PLAYER_COLORS = [
   '#00e5ff', '#ff2e63', '#ffd600', '#a855f7',
@@ -112,7 +116,8 @@ const COS_ICONS = {
   ears: '🐱',
   horns: '😈',
   antenna: '📡',
-  spikes: '❄️',
+  // Шипы: звёздочка-воротник из треугольников (как у аксессуара).
+  spikes: '<svg class="cos-ico-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.2l2.1 4.5 3.3-2.9-.6 4.4 4.5-.6-2.9 3.3L23 12l-4.6 2.1 2.9 3.3-4.5-.6.6 4.4-3.3-2.9L12 22.8l-2.1-4.5-3.3 2.9.6-4.4-4.5.6 2.9-3.3L1 12l4.6-2.1L2.7 6.6l4.5.6-.6-4.4 3.3 2.9z" fill="#e9f4ff" stroke="#8fa6c4" stroke-width="1" stroke-linejoin="round"/><circle cx="12" cy="12" r="3.3" fill="#8fa6c4"/></svg>',
   santa: '🎅',
   antlers: '🦌',
   icecrown: '🧊',
@@ -826,7 +831,8 @@ function generateRandomName(usedNames) {
 
 // ===== Canvas =====
 const canvas = document.getElementById('canvas');
-const ctx = canvas.getContext('2d');
+// alpha: false — холст всегда залит фоном целиком, так браузеру проще его выводить.
+let ctx = canvas.getContext('2d', { alpha: false });
 const minimapCanvas = document.getElementById('minimap');
 const minimapCtx = minimapCanvas.getContext('2d');
 let W = window.innerWidth;
@@ -842,7 +848,9 @@ function viewportSize() {
 }
 
 function resize() {
-  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  // На телефонах много пикселей не помогают, а нагружают видеокарту сильнее всего.
+  const maxDpr = IS_TOUCH ? 1.5 : 2;
+  DPR = Math.min(window.devicePixelRatio || 1, maxDpr);
   const vp = viewportSize();
   W = vp.w;
   H = vp.h;
@@ -1284,7 +1292,8 @@ function drawCrownShape(x, y, r, style) {
   ctx.shadowBlur = 0;
 }
 
-function drawAccessory(p, x, y, r) {
+// Общая отрисовка аксессуара в текущий ctx. Вызывается только при создании спрайта.
+function paintAccessory(p, x, y, r) {
   if (!p.head || p.head === 'none') return;
   ctx.save();
   ctx.lineJoin = 'round';
@@ -1484,11 +1493,6 @@ function drawAccessory(p, x, y, r) {
         spikes: 5,
         gems: ['#ff4757', '#54a0ff', '#ff4757']
       });
-      // Мягкий блик у левого края обода.
-      ctx.beginPath();
-      ctx.ellipse(x - r * 0.62, y - r * 0.68, r * 0.12, r * 0.14, 0.25, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(255,255,255,0.35)';
-      ctx.fill();
       break;
     }
     case 'halo': {
@@ -1914,22 +1918,190 @@ function drawAccessory(p, x, y, r) {
         tipColor: '#ffffff',
         gems: ['#ffffff', '#bfefff', '#ffffff']
       });
-      // Мягкий блик у левого края обода.
-      ctx.beginPath();
-      ctx.ellipse(x - r * 0.62, y - r * 0.66, r * 0.12, r * 0.16, 0.25, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(255,255,255,0.55)';
-      ctx.fill();
       break;
     }
   }
   ctx.restore();
 }
 
+// ===== Спрайты: рисуем сложные вещи один раз и вставляем картинкой =====
+// Тени (shadowBlur) и градиенты очень дорогие на телефоне, поэтому аксессуары,
+// тела фишек, свечение и имена кэшируются в маленькие холсты.
+const ACC_BASE_R = 22;
+const ACC_SPR_W = 108;
+const ACC_SPR_H = 112;
+const ACC_ANCHOR_X = 54;
+const ACC_ANCHOR_Y = 72;
+const accSprites = new Map();
+
+function getAccessorySprite(head) {
+  let spr = accSprites.get(head);
+  if (spr) return spr;
+  const scale = 2;
+  const c = document.createElement('canvas');
+  c.width = ACC_SPR_W * scale;
+  c.height = ACC_SPR_H * scale;
+  const cc = c.getContext('2d');
+  const mainCtx = ctx;
+  ctx = cc;
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  ctx.lineJoin = 'round';
+  try {
+    paintAccessory({ head, bobPhase: 0 }, ACC_ANCHOR_X, ACC_ANCHOR_Y, ACC_BASE_R);
+  } catch (e) {}
+  ctx = mainCtx;
+  accSprites.set(head, c);
+  return c;
+}
+
+function drawAccessory(p, x, y, r) {
+  if (!p.head || p.head === 'none') return;
+  const spr = getAccessorySprite(p.head);
+  const s = r / ACC_BASE_R;
+  ctx.drawImage(spr, x - ACC_ANCHOR_X * s, y - ACC_ANCHOR_Y * s, ACC_SPR_W * s, ACC_SPR_H * s);
+}
+
+const BODY_BASE_R = 22;
+const BODY_SPR = 56;
+const BODY_SPR_SCALE = IS_TOUCH ? 1.5 : 2;
+const bodySprites = new Map();
+const glowSprites = new Map();
+const nameSprites = new Map();
+
+// Тело фишки при заданном цвете и шаге нагрева (0..8).
+function getBodySprite(color, heatBucket, human) {
+  const key = color + '|' + heatBucket + '|' + (human ? 1 : 0);
+  let spr = bodySprites.get(key);
+  if (spr) return spr;
+  const heatRatio = heatBucket / 8;
+  let baseR = 78, baseG = 205, baseB = 196;
+  if (color && color.charAt(0) === '#' && color.length === 7) {
+    baseR = parseInt(color.slice(1, 3), 16);
+    baseG = parseInt(color.slice(3, 5), 16);
+    baseB = parseInt(color.slice(5, 7), 16);
+  }
+  const rCol = Math.floor(baseR + (255 - baseR) * heatRatio * 0.85);
+  const gCol = Math.floor(baseG + (80 - baseG) * heatRatio * 0.85);
+  const bCol = Math.floor(baseB + (40 - baseB) * heatRatio * 0.85);
+
+  const r = BODY_BASE_R;
+  const c = document.createElement('canvas');
+  c.width = BODY_SPR * BODY_SPR_SCALE;
+  c.height = BODY_SPR * BODY_SPR_SCALE;
+  const cc = c.getContext('2d');
+  const mainCtx = ctx;
+  ctx = cc;
+  ctx.setTransform(BODY_SPR_SCALE, 0, 0, BODY_SPR_SCALE, 0, 0);
+  const cx = BODY_SPR / 2;
+  const cy = BODY_SPR / 2;
+
+  // Нижний тёмный край.
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + r * 0.15, r * 1.02, r * 0.95, 0, 0, Math.PI * 2);
+  ctx.fillStyle = `rgb(${Math.floor(rCol * 0.72)}, ${Math.floor(gCol * 0.72)}, ${Math.floor(bCol * 0.72)})`;
+  ctx.fill();
+
+  // Тело с радиальным градиентом.
+  const bodyGrad = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.35, r * 0.1, cx, cy, r * 1.1);
+  bodyGrad.addColorStop(0, `rgb(${Math.min(255, rCol + 60)}, ${Math.min(255, gCol + 60)}, ${Math.min(255, bCol + 60)})`);
+  bodyGrad.addColorStop(0.5, `rgb(${rCol}, ${gCol}, ${bCol})`);
+  bodyGrad.addColorStop(1, `rgb(${Math.floor(rCol * 0.75)}, ${Math.floor(gCol * 0.75)}, ${Math.floor(bCol * 0.75)})`);
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, r * 0.95, r * 0.95, 0, 0, Math.PI * 2);
+  ctx.fillStyle = bodyGrad;
+  ctx.fill();
+  ctx.lineWidth = human ? 3 : 1.5;
+  ctx.strokeStyle = human ? 'rgba(255,255,255,0.85)' : 'rgba(0,0,0,0.45)';
+  ctx.stroke();
+
+  // Блики.
+  ctx.beginPath();
+  ctx.ellipse(cx - r * 0.32, cy - r * 0.38, r * 0.28, r * 0.16, -0.5, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255,255,255,0.45)';
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(cx - r * 0.45, cy - r * 0.15, r * 0.1, r * 0.06, -0.5, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255,255,255,0.3)';
+  ctx.fill();
+
+  ctx = mainCtx;
+  bodySprites.set(key, c);
+  return c;
+}
+
+// Свечение вокруг горячей фишки (шаг 1..5).
+function getGlowSprite(bucket) {
+  let spr = glowSprites.get(bucket);
+  if (spr) return spr;
+  const hr = Math.min(1, Math.max(0.1, bucket / 5));
+  const size = 120;
+  const scale = 2;
+  const c = document.createElement('canvas');
+  c.width = size * scale;
+  c.height = size * scale;
+  const cc = c.getContext('2d');
+  const mainCtx = ctx;
+  ctx = cc;
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  const cx = size / 2;
+  const glowR = 22 + 10 + hr * 25;
+  const grad = ctx.createRadialGradient(cx, cx, 22 * cx / glowR, cx, cx, cx);
+  grad.addColorStop(0, `rgba(255, ${Math.floor(100 - hr * 100)}, 50, ${0.35 * hr})`);
+  grad.addColorStop(1, 'rgba(255, 100, 50, 0)');
+  ctx.beginPath();
+  ctx.arc(cx, cx, cx, 0, Math.PI * 2);
+  ctx.fillStyle = grad;
+  ctx.fill();
+  ctx = mainCtx;
+  glowSprites.set(bucket, c);
+  return c;
+}
+
+// Имя игрока с обводкой: тоже картинкой, чтобы не рисовать текст каждый кадр.
+function getNameSprite(name) {
+  let spr = nameSprites.get(name);
+  if (spr) return spr;
+  const font = 'bold 13px Inter, Arial, sans-serif';
+  const mainCtx = ctx;
+  const measure = document.createElement('canvas').getContext('2d');
+  measure.font = font;
+  const tw = Math.ceil(measure.measureText(name).width);
+  const lw = tw + 12;
+  const lh = 22;
+  const scale = 2;
+  const c = document.createElement('canvas');
+  c.width = Math.ceil(lw * scale);
+  c.height = Math.ceil(lh * scale);
+  const cc = c.getContext('2d');
+  ctx = cc;
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  ctx.font = font;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+  ctx.strokeText(name, lw / 2, lh / 2);
+  ctx.fillStyle = '#fff';
+  ctx.fillText(name, lw / 2, lh / 2);
+  ctx = mainCtx;
+  spr = { canvas: c, w: lw, h: lh };
+  if (nameSprites.size > 200) nameSprites.clear();
+  nameSprites.set(name, spr);
+  return spr;
+}
+
+// Когда шрифт Inter догрузился, имена перерисуются с ним.
+if (document.fonts && document.fonts.ready) {
+  document.fonts.ready.then(() => nameSprites.clear()).catch(() => {});
+}
+
 // Частицы шлейфа за игроком или ботом.
 function spawnTrailParticles(p) {
   const style = TRAIL_STYLES[p.trail];
   if (!style) return;
-  if (particles.length > 420) return;
+  if (particles.length > MAX_PARTICLES) return;
+  // На телефоне шлейфы ботов реже: частиц и так много.
+  if (!p.isPlayer && MOBILE && particles.length > 130) return;
   const count = p.isPlayer ? 2 : 1;
   // Частицы появляются за фишкой, а не в её центре.
   const speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy) || 1;
@@ -1955,8 +2127,9 @@ function spawnTrailParticles(p) {
 function spawnDashBurst(p) {
   const style = DASH_STYLES[p.dash];
   if (!style) return;
-  if (particles.length > 420) return;
-  for (let k = 0; k < style.count; k++) {
+  if (particles.length > MAX_PARTICLES) return;
+  const count = MOBILE ? Math.ceil(style.count * 0.6) : style.count;
+  for (let k = 0; k < count; k++) {
     const a = Math.random() * Math.PI * 2;
     const sp = rand(style.speed * 40, style.speed * 110);
     particles.push({
@@ -2356,57 +2529,16 @@ class Player {
 
     if (heatRatio > 0.1) {
       const glowR = r + 10 + heatRatio * 25;
-      const grad = ctx.createRadialGradient(this.x, drawY, r, this.x, drawY, glowR);
-      grad.addColorStop(0, `rgba(255, ${Math.floor(100 - heatRatio * 100)}, 50, ${0.35 * heatRatio})`);
-      grad.addColorStop(1, 'rgba(255,100,50,0)');
-      ctx.beginPath();
-      ctx.arc(this.x, drawY, glowR, 0, Math.PI * 2);
-      ctx.fillStyle = grad;
-      ctx.fill();
+      const glowSpr = getGlowSprite(Math.max(1, Math.min(5, Math.round(heatRatio * 5))));
+      ctx.drawImage(glowSpr, this.x - glowR, drawY - glowR, glowR * 2, glowR * 2);
     }
 
-    let baseR = 78, baseG = 205, baseB = 196;
-    if (this.color.startsWith('#')) {
-      baseR = parseInt(this.color.slice(1, 3), 16);
-      baseG = parseInt(this.color.slice(3, 5), 16);
-      baseB = parseInt(this.color.slice(5, 7), 16);
-    }
-
-    const rCol = Math.floor(baseR + (255 - baseR) * heatRatio * 0.85);
-    const gCol = Math.floor(baseG + (80 - baseG) * heatRatio * 0.85);
-    const bCol = Math.floor(baseB + (40 - baseB) * heatRatio * 0.85);
-
-    ctx.beginPath();
-    ctx.ellipse(this.x, drawY + ry * 0.15, rx * 1.02, ry * 0.95, 0, 0, Math.PI * 2);
-    ctx.fillStyle = `rgb(${Math.floor(rCol * 0.72)}, ${Math.floor(gCol * 0.72)}, ${Math.floor(bCol * 0.72)})`;
-    ctx.fill();
-
-    const bodyGrad = ctx.createRadialGradient(
-      this.x - rx * 0.35, drawY - ry * 0.35, rx * 0.1,
-      this.x, drawY, rx * 1.1
-    );
-    bodyGrad.addColorStop(0, `rgb(${Math.min(255, rCol + 60)}, ${Math.min(255, gCol + 60)}, ${Math.min(255, bCol + 60)})`);
-    bodyGrad.addColorStop(0.5, `rgb(${rCol}, ${gCol}, ${bCol})`);
-    bodyGrad.addColorStop(1, `rgb(${Math.floor(rCol * 0.75)}, ${Math.floor(gCol * 0.75)}, ${Math.floor(bCol * 0.75)})`);
-
-    ctx.beginPath();
-    ctx.ellipse(this.x, drawY, rx * 0.95, ry * 0.95, 0, 0, Math.PI * 2);
-    ctx.fillStyle = bodyGrad;
-    ctx.fill();
-
-    ctx.lineWidth = (this.isPlayer || this.remote) ? 3 : 1.5;
-    ctx.strokeStyle = (this.isPlayer || this.remote) ? 'rgba(255,255,255,0.85)' : 'rgba(0,0,0,0.45)';
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.ellipse(this.x - rx * 0.32, drawY - ry * 0.38, rx * 0.28, ry * 0.16, -0.5, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(255,255,255,0.45)';
-    ctx.fill();
-
-    ctx.beginPath();
-    ctx.ellipse(this.x - rx * 0.45, drawY - ry * 0.15, rx * 0.1, ry * 0.06, -0.5, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(255,255,255,0.3)';
-    ctx.fill();
+    // Тело фишки берётся из кэша-спрайта: цвет и шаг нагрева.
+    const humanLike = this.isPlayer || this.remote;
+    const heatBucket = Math.max(0, Math.min(8, Math.round(heatRatio * 8)));
+    const bodySpr = getBodySprite(this.color, heatBucket, humanLike);
+    const bs = rx / BODY_BASE_R;
+    ctx.drawImage(bodySpr, this.x - (BODY_SPR / 2) * bs, drawY - (BODY_SPR / 2) * bs, BODY_SPR * bs, BODY_SPR * bs);
 
     if (!this.isPlayer && !this.remote && this.botAttackMode) {
       ctx.beginPath();
@@ -2438,18 +2570,13 @@ class Player {
       ctx.stroke();
     }
 
-    drawAccessory(this, this.x, drawY, r);
+    // Радиус со сжатием при ударе: аксессуар сжимается вместе с фишкой.
+    drawAccessory(this, this.x, drawY, rx);
 
     const nameLift = getAccessoryTop(this.head, r) + 14;
 
-    ctx.fillStyle = '#fff';
-    ctx.font = 'bold 13px Inter, Arial, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.strokeStyle = 'rgba(0,0,0,0.6)';
-    ctx.lineWidth = 3;
-    ctx.strokeText(this.name, this.x, drawY - nameLift);
-    ctx.fillText(this.name, this.x, drawY - nameLift);
+    const nameSpr = getNameSprite(this.name);
+    ctx.drawImage(nameSpr.canvas, this.x - nameSpr.w / 2, drawY - nameLift - nameSpr.h / 2, nameSpr.w, nameSpr.h);
 
     if (this.hp < MAX_HP) {
       const barW = r * 2;
@@ -3379,6 +3506,7 @@ function renderMinimap() {
   for (const z of zones) {
     const mx = toMapX(z.x), my = toMapY(z.y);
     const mr = z.r * scale;
+    if (mx + mr < 0 || mx - mr > size || my + mr < 0 || my - mr > size) continue;
     mctx.beginPath();
     mctx.arc(mx, my, mr, 0, Math.PI * 2);
     mctx.fillStyle = 'rgba(80, 180, 255, 0.25)';
@@ -3542,9 +3670,9 @@ function loop(time) {
   maintainInfiniteWorld(dt);
 
   render();
-  // Мини-карте хватает 30 обновлений в секунду.
+  // Мини-карте хватает 30 обновлений в секунду (на телефоне — 20).
   frameCounter++;
-  if (frameCounter % 2 === 0) renderMinimap();
+  if (frameCounter % MINIMAP_EVERY === 0) renderMinimap();
   updateHUD(dt);
 }
 
