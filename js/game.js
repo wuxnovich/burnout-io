@@ -1217,91 +1217,91 @@ function drawAccessory(p, x, y, r) {
   ctx.lineJoin = 'round';
   switch (p.head) {
     case 'hat': {
-      // Цилиндр: градиентная тулья, лента с пряжкой и блик.
-      const brimBase = y - r * 0.56;
-      const brimTop = y - r * 0.86;
-      const brimRx = r * 1.06;
-      const crownTop = y - r * 1.62;
-      const hatGrad = ctx.createLinearGradient(x - r * 0.7, y, x + r * 0.7, y);
-      hatGrad.addColorStop(0, '#14131f');
-      hatGrad.addColorStop(0.35, '#3d3a5c');
-      hatGrad.addColorStop(0.6, '#26243c');
-      hatGrad.addColorStop(1, '#0f0e18');
-
-      ctx.shadowColor = 'rgba(0,0,0,0.5)';
-      ctx.shadowBlur = 8;
-      ctx.shadowOffsetY = 2;
+      // Цилиндр: высокий, с узкой прямой тульёй, тонкими полями, лентой и пряжкой.
+      const brimY = y - r * 0.68;
+      const brimRx = r * 0.92;
+      const brimRy = r * 0.15;
+      const crownTop = y - r * 1.86;
+      const bodyHalf = r * 0.5;
+      const topHalf = bodyHalf * 1.04;
 
       // Поля шляпы.
+      const brimGrad = ctx.createLinearGradient(x - brimRx, 0, x + brimRx, 0);
+      brimGrad.addColorStop(0, '#14131f');
+      brimGrad.addColorStop(0.35, '#3d3a5c');
+      brimGrad.addColorStop(0.65, '#26243c');
+      brimGrad.addColorStop(1, '#0f0e18');
+      ctx.shadowColor = 'rgba(0,0,0,0.5)';
+      ctx.shadowBlur = 7;
+      ctx.shadowOffsetY = 2;
       ctx.beginPath();
-      ctx.ellipse(x, brimBase, brimRx, r * 0.32, 0, Math.PI, 0, true);
-      ctx.lineTo(x + brimRx, brimTop);
-      ctx.ellipse(x, brimTop, brimRx, r * 0.2, 0, 0, Math.PI, true);
-      ctx.closePath();
-      ctx.fillStyle = hatGrad;
+      ctx.ellipse(x, brimY, brimRx, brimRy, 0, 0, Math.PI * 2);
+      ctx.fillStyle = brimGrad;
       ctx.fill();
       ctx.shadowBlur = 0;
       ctx.shadowOffsetY = 0;
-      ctx.strokeStyle = 'rgba(255,255,255,0.38)';
-      ctx.lineWidth = 1.4;
-      ctx.stroke();
-
-      // Блик на полях.
-      ctx.beginPath();
-      ctx.ellipse(x, brimTop, brimRx * 0.78, r * 0.11, 0, Math.PI, 0, true);
-      ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+      ctx.lineWidth = 1.3;
       ctx.stroke();
 
       // Тулово цилиндра.
-      const bodyGrad = ctx.createLinearGradient(x - r * 0.6, 0, x + r * 0.6, 0);
-      bodyGrad.addColorStop(0, '#1a1826');
+      const bodyGrad = ctx.createLinearGradient(x - bodyHalf, 0, x + bodyHalf, 0);
+      bodyGrad.addColorStop(0, '#161522');
       bodyGrad.addColorStop(0.3, '#45416a');
       bodyGrad.addColorStop(0.55, '#2a2742');
       bodyGrad.addColorStop(0.8, '#1b192b');
-      bodyGrad.addColorStop(1, '#100f1a');
+      bodyGrad.addColorStop(1, '#0d0c15');
       ctx.beginPath();
-      ctx.moveTo(x - r * 0.64, brimTop + r * 0.1);
-      ctx.lineTo(x - r * 0.54, crownTop);
-      ctx.quadraticCurveTo(x, crownTop - r * 0.14, x + r * 0.54, crownTop);
-      ctx.lineTo(x + r * 0.64, brimTop + r * 0.1);
+      ctx.moveTo(x - bodyHalf, brimY);
+      ctx.lineTo(x - topHalf, crownTop);
+      ctx.lineTo(x + topHalf, crownTop);
+      ctx.lineTo(x + bodyHalf, brimY);
+      ctx.ellipse(x, brimY, bodyHalf, brimRy, 0, 0, Math.PI, false);
       ctx.closePath();
       ctx.fillStyle = bodyGrad;
       ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+      ctx.strokeStyle = 'rgba(255,255,255,0.32)';
       ctx.lineWidth = 1.3;
       ctx.stroke();
 
       // Верхнее дно цилиндра.
       ctx.beginPath();
-      ctx.ellipse(x, crownTop + r * 0.02, r * 0.54, r * 0.14, 0, 0, Math.PI * 2);
-      ctx.fillStyle = '#211f33';
+      ctx.ellipse(x, crownTop, topHalf, r * 0.12, 0, 0, Math.PI * 2);
+      ctx.fillStyle = '#282540';
       ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+      ctx.strokeStyle = 'rgba(255,255,255,0.35)';
       ctx.lineWidth = 1.2;
       ctx.stroke();
 
       // Вертикальный блик на тулье.
-      const shine = ctx.createLinearGradient(x - r * 0.44, 0, x - r * 0.28, 0);
+      const shine = ctx.createLinearGradient(x - topHalf * 0.7, 0, x - bodyHalf * 0.3, 0);
       shine.addColorStop(0, 'rgba(255,255,255,0)');
-      shine.addColorStop(0.5, 'rgba(255,255,255,0.28)');
+      shine.addColorStop(0.5, 'rgba(255,255,255,0.3)');
       shine.addColorStop(1, 'rgba(255,255,255,0)');
       ctx.beginPath();
-      ctx.moveTo(x - r * 0.46, brimTop + r * 0.02);
-      ctx.lineTo(x - r * 0.39, crownTop + r * 0.08);
-      ctx.lineTo(x - r * 0.25, crownTop + r * 0.1);
-      ctx.lineTo(x - r * 0.3, brimTop + r * 0.02);
+      ctx.moveTo(x - bodyHalf * 0.62, brimY - r * 0.08);
+      ctx.lineTo(x - topHalf * 0.72, crownTop + r * 0.14);
+      ctx.lineTo(x - topHalf * 0.48, crownTop + r * 0.14);
+      ctx.lineTo(x - bodyHalf * 0.36, brimY - r * 0.08);
       ctx.closePath();
       ctx.fillStyle = shine;
       ctx.fill();
 
-      // Красная лента с золотой пряжкой.
-      const bandGrad = ctx.createLinearGradient(x - r * 0.64, 0, x + r * 0.64, 0);
-      bandGrad.addColorStop(0, '#a3162e');
-      bandGrad.addColorStop(0.4, '#ff5268');
-      bandGrad.addColorStop(1, '#9e1329');
+      // Красная лента.
+      const bandTop = brimY - r * 0.4;
+      const bandBot = brimY - r * 0.1;
+      const bandGrad = ctx.createLinearGradient(x - bodyHalf, 0, x + bodyHalf, 0);
+      bandGrad.addColorStop(0, '#7d1022');
+      bandGrad.addColorStop(0.35, '#ff5268');
+      bandGrad.addColorStop(0.65, '#e02a42');
+      bandGrad.addColorStop(1, '#7d1022');
       ctx.beginPath();
-      ctx.ellipse(x, brimTop + r * 0.14, r * 0.64, r * 0.14, 0, 0, Math.PI * 2);
+      ctx.moveTo(x - bodyHalf, bandTop);
+      ctx.lineTo(x - bodyHalf, bandBot);
+      ctx.quadraticCurveTo(x, bandBot + r * 0.14, x + bodyHalf, bandBot);
+      ctx.lineTo(x + bodyHalf, bandTop);
+      ctx.quadraticCurveTo(x, bandTop + r * 0.14, x - bodyHalf, bandTop);
+      ctx.closePath();
       ctx.fillStyle = bandGrad;
       ctx.fill();
       ctx.strokeStyle = 'rgba(60,0,15,0.5)';
@@ -1309,86 +1309,97 @@ function drawAccessory(p, x, y, r) {
       ctx.stroke();
 
       // Пряжка.
-      const bx = x + r * 0.12;
-      const by = brimTop + r * 0.14;
+      const bx = x;
+      const by = (bandTop + bandBot) / 2 + r * 0.07;
       ctx.fillStyle = '#ffd76a';
       ctx.strokeStyle = '#8a5a00';
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.rect(bx - r * 0.13, by - r * 0.11, r * 0.26, r * 0.22);
+      ctx.rect(bx - r * 0.11, by - r * 0.1, r * 0.22, r * 0.2);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#6b4200';
-      ctx.fillRect(bx - r * 0.06, by - r * 0.05, r * 0.12, r * 0.1);
+      ctx.fillRect(bx - r * 0.05, by - r * 0.045, r * 0.1, r * 0.09);
       break;
     }
     case 'glasses': {
-      // Стильные очки: линзы с градиентом, толстая оправа и блик.
+      // Стильные тёмные очки: прямоугольные линзы, золотая оправа и блик.
       const yy = y - r * 0.3;
-      const lensRx = r * 0.46;
-      const lensRy = r * 0.34;
-      const lx = x - r * 0.5;
-      const rx = x + r * 0.5;
-
+      const lensW = r * 0.8;
+      const lensH = r * 0.54;
+      const gap = r * 0.1;
+      const cxL = x - gap / 2 - lensW / 2;
+      const cxR = x + gap / 2 + lensW / 2;
+      const rad = r * 0.16;
+      const rrect = (cx, cy, w, h, rr) => {
+        ctx.beginPath();
+        ctx.moveTo(cx - w / 2 + rr, cy - h / 2);
+        ctx.lineTo(cx + w / 2 - rr, cy - h / 2);
+        ctx.quadraticCurveTo(cx + w / 2, cy - h / 2, cx + w / 2, cy - h / 2 + rr);
+        ctx.lineTo(cx + w / 2, cy + h / 2 - rr);
+        ctx.quadraticCurveTo(cx + w / 2, cy + h / 2, cx + w / 2 - rr, cy + h / 2);
+        ctx.lineTo(cx - w / 2 + rr, cy + h / 2);
+        ctx.quadraticCurveTo(cx - w / 2, cy + h / 2, cx - w / 2, cy + h / 2 - rr);
+        ctx.lineTo(cx - w / 2, cy - h / 2 + rr);
+        ctx.quadraticCurveTo(cx - w / 2, cy - h / 2, cx - w / 2 + rr, cy - h / 2);
+        ctx.closePath();
+      };
       ctx.shadowColor = 'rgba(0,0,0,0.45)';
       ctx.shadowBlur = 5;
 
+      // Дужки.
+      ctx.strokeStyle = '#d8b25a';
+      ctx.lineWidth = r * 0.07;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cxL - lensW / 2 + 2, yy - r * 0.08);
+      ctx.lineTo(x - r * 1.0, yy - r * 0.2);
+      ctx.moveTo(cxR + lensW / 2 - 2, yy - r * 0.08);
+      ctx.lineTo(x + r * 1.0, yy - r * 0.2);
+      ctx.stroke();
+
       const drawLens = (cx) => {
-        const lensGrad = ctx.createLinearGradient(cx - lensRx, yy - lensRy, cx + lensRx, yy + lensRy);
-        lensGrad.addColorStop(0, '#4fd6ff');
-        lensGrad.addColorStop(0.35, '#3a6bff');
-        lensGrad.addColorStop(0.7, '#7a3cff');
-        lensGrad.addColorStop(1, '#1a1035');
-        ctx.beginPath();
-        ctx.ellipse(cx, yy, lensRx, lensRy, 0, 0, Math.PI * 2);
-        ctx.fillStyle = lensGrad;
+        // Чёрная рамка.
+        rrect(cx, yy, lensW, lensH, rad);
+        ctx.fillStyle = '#0c0d16';
         ctx.fill();
         ctx.shadowBlur = 0;
-        ctx.strokeStyle = '#0c0b16';
-        ctx.lineWidth = 3;
-        ctx.stroke();
-        ctx.strokeStyle = 'rgba(255,255,255,0.35)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.ellipse(cx, yy, lensRx - 2, lensRy - 1.6, 0, 0, Math.PI * 2);
-        ctx.stroke();
-
+        // Тёмная линза с синим отливом.
+        const lensGrad = ctx.createLinearGradient(cx, yy - lensH / 2, cx, yy + lensH / 2);
+        lensGrad.addColorStop(0, '#2c4a7a');
+        lensGrad.addColorStop(0.45, '#141a2e');
+        lensGrad.addColorStop(1, '#07080f');
+        rrect(cx, yy, lensW - r * 0.12, lensH - r * 0.12, rad * 0.8);
+        ctx.fillStyle = lensGrad;
+        ctx.fill();
         // Диагональный блик.
         ctx.save();
-        ctx.beginPath();
-        ctx.ellipse(cx, yy, lensRx - 1, lensRy - 1, 0, 0, Math.PI * 2);
+        rrect(cx, yy, lensW - r * 0.12, lensH - r * 0.12, rad * 0.8);
         ctx.clip();
+        ctx.fillStyle = 'rgba(120, 200, 255, 0.35)';
         ctx.beginPath();
-        ctx.moveTo(cx - lensRx * 0.75, yy + lensRy * 0.1);
-        ctx.lineTo(cx - lensRx * 0.1, yy - lensRy * 0.9);
-        ctx.lineTo(cx + lensRx * 0.15, yy - lensRy * 0.9);
-        ctx.lineTo(cx - lensRx * 0.5, yy + lensRy * 0.1);
+        ctx.moveTo(cx - lensW * 0.42, yy + lensH * 0.42);
+        ctx.lineTo(cx - lensW * 0.08, yy - lensH * 0.42);
+        ctx.lineTo(cx + lensW * 0.06, yy - lensH * 0.42);
+        ctx.lineTo(cx - lensW * 0.28, yy + lensH * 0.42);
         ctx.closePath();
-        ctx.fillStyle = 'rgba(255,255,255,0.42)';
         ctx.fill();
         ctx.restore();
+        // Золотой кант.
+        rrect(cx, yy, lensW, lensH, rad);
+        ctx.strokeStyle = '#d8b25a';
+        ctx.lineWidth = r * 0.055;
+        ctx.stroke();
       };
-
-      drawLens(lx);
-      drawLens(rx);
-      ctx.shadowBlur = 0;
+      drawLens(cxL);
+      drawLens(cxR);
 
       // Переносица.
       ctx.beginPath();
-      ctx.moveTo(lx + lensRx - 1, yy - r * 0.03);
-      ctx.quadraticCurveTo(x, yy - r * 0.18, rx - lensRx + 1, yy - r * 0.03);
-      ctx.strokeStyle = '#0c0b16';
-      ctx.lineWidth = 2.8;
-      ctx.stroke();
-
-      // Дужки.
-      ctx.strokeStyle = '#0c0b16';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(lx - lensRx + 1, yy - r * 0.04);
-      ctx.lineTo(x - r * 0.98, yy - r * 0.16);
-      ctx.moveTo(rx + lensRx - 1, yy - r * 0.04);
-      ctx.lineTo(x + r * 0.98, yy - r * 0.16);
+      ctx.moveTo(cxL + lensW / 2 - 2, yy - r * 0.12);
+      ctx.quadraticCurveTo(x, yy - r * 0.24, cxR - lensW / 2 + 2, yy - r * 0.12);
+      ctx.strokeStyle = '#d8b25a';
+      ctx.lineWidth = r * 0.07;
       ctx.stroke();
       break;
     }
@@ -1400,12 +1411,11 @@ function drawAccessory(p, x, y, r) {
         spikes: 5,
         gems: ['#ff4757', '#54a0ff', '#ff4757']
       });
-      // Блик на ободе.
+      // Мягкий блик у левого края обода.
       ctx.beginPath();
-      ctx.ellipse(x - r * 0.15, y - r * 0.72, r * 0.6, r * 0.06, -0.1, Math.PI, 0, true);
-      ctx.strokeStyle = 'rgba(255,255,255,0.65)';
-      ctx.lineWidth = 1.4;
-      ctx.stroke();
+      ctx.ellipse(x - r * 0.62, y - r * 0.68, r * 0.12, r * 0.14, 0.25, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255,255,255,0.35)';
+      ctx.fill();
       break;
     }
     case 'halo': {
@@ -1461,25 +1471,25 @@ function drawAccessory(p, x, y, r) {
       break;
     }
     case 'ears': {
-      // Кошачьи ушки с градиентом, розовой серединой и шерстинками.
-      const yy = y - r * 0.52;
+      // Кошачьи ушки: широкие треугольники с розовой серединой.
       const drawEar = (side) => {
-        const bx = x + side * r * 0.72;
-        const by = yy + r * 0.12;
-        const tipX = x + side * r * 0.46;
-        const tipY = y - r * 1.42;
-        const ix = x + side * r * 0.14;
-        const iy = yy + r * 0.02;
+        const innerX = x + side * r * 0.16;
+        const innerY = y - r * 0.82;
+        const outerX = x + side * r * 0.94;
+        const outerY = y - r * 0.4;
+        const tipX = x + side * r * 0.62;
+        const tipY = y - r * 1.44;
         ctx.shadowColor = 'rgba(0,0,0,0.35)';
         ctx.shadowBlur = 5;
-        const earGrad = ctx.createLinearGradient(tipX, tipY, bx, by);
-        earGrad.addColorStop(0, '#ffb38a');
+        const earGrad = ctx.createLinearGradient(tipX, tipY, x + side * r * 0.55, y - r * 0.5);
+        earGrad.addColorStop(0, '#ffc09a');
         earGrad.addColorStop(0.5, '#ff8a5c');
         earGrad.addColorStop(1, '#d95a36');
         ctx.beginPath();
-        ctx.moveTo(bx, by);
-        ctx.quadraticCurveTo(x + side * r * 0.68, y - r * 1.05, tipX, tipY);
-        ctx.quadraticCurveTo(x + side * r * 0.34, y - r * 0.72, ix, iy);
+        ctx.moveTo(innerX, innerY);
+        ctx.quadraticCurveTo(x + side * r * 0.34, y - r * 1.16, tipX, tipY);
+        ctx.quadraticCurveTo(x + side * r * 0.9, y - r * 1.02, outerX, outerY);
+        ctx.quadraticCurveTo(x + side * r * 0.55, y - r * 0.58, innerX, innerY);
         ctx.closePath();
         ctx.fillStyle = earGrad;
         ctx.fill();
@@ -1489,32 +1499,22 @@ function drawAccessory(p, x, y, r) {
         ctx.stroke();
 
         // Розовая внутренняя часть.
-        const innerGrad = ctx.createLinearGradient(tipX, tipY, bx, by);
-        innerGrad.addColorStop(0, '#ffd8d0');
+        const innerGrad = ctx.createLinearGradient(tipX, tipY, x + side * r * 0.5, y - r * 0.55);
+        innerGrad.addColorStop(0, '#ffe3dc');
         innerGrad.addColorStop(1, '#ff8fa3');
         ctx.beginPath();
-        ctx.moveTo(x + side * r * 0.58, yy - r * 0.05);
-        ctx.quadraticCurveTo(x + side * r * 0.55, y - r * 0.9, tipX - side * r * 0.02, tipY + r * 0.14);
-        ctx.quadraticCurveTo(x + side * r * 0.34, y - r * 0.58, x + side * r * 0.24, yy - r * 0.04);
+        ctx.moveTo(x + side * r * 0.3, y - r * 0.82);
+        ctx.quadraticCurveTo(x + side * r * 0.44, y - r * 1.1, x + side * r * 0.6, y - r * 1.28);
+        ctx.quadraticCurveTo(x + side * r * 0.78, y - r * 1.0, x + side * r * 0.82, y - r * 0.55);
+        ctx.quadraticCurveTo(x + side * r * 0.56, y - r * 0.7, x + side * r * 0.3, y - r * 0.82);
         ctx.closePath();
         ctx.fillStyle = innerGrad;
         ctx.fill();
 
-        // Шерстинки у основания.
-        ctx.strokeStyle = 'rgba(255,255,255,0.55)';
-        ctx.lineWidth = 1;
-        ctx.lineCap = 'round';
-        for (let k = 0; k < 2; k++) {
-          const fx = x + side * (r * (0.3 + k * 0.1));
-          ctx.beginPath();
-          ctx.moveTo(fx, yy - r * 0.02);
-          ctx.lineTo(fx + side * r * 0.05, yy - r * 0.2);
-          ctx.stroke();
-        }
         // Блик на кончике.
         ctx.beginPath();
-        ctx.arc(tipX - side * r * 0.03, tipY + r * 0.13, r * 0.045, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(255,255,255,0.7)';
+        ctx.arc(tipX - side * r * 0.04, tipY + r * 0.16, r * 0.045, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255,255,255,0.75)';
         ctx.fill();
       };
       drawEar(-1);
@@ -1522,20 +1522,29 @@ function drawAccessory(p, x, y, r) {
       break;
     }
     case 'horns': {
-      // Изогнутые рога с градиентом, рёбрами и раскалёнными кончиками.
-      const yy = y - r * 0.68;
+      // Рога дьявола: толстые у основания, растут вверх и наружу.
       for (const side of [-1, 1]) {
-        ctx.shadowColor = 'rgba(255, 70, 40, 0.45)';
-        ctx.shadowBlur = 7;
-        const hornGrad = ctx.createLinearGradient(x + side * r * 0.3, yy, x + side * r * 0.95, yy - r * 1.05);
+        const bx1 = x + side * r * 0.26;
+        const bx2 = x + side * r * 0.62;
+        const by = y - r * 0.74;
+        const tipX = x + side * r * 0.88;
+        const tipY = y - r * 1.74;
+        const c1x = x + side * r * 0.3;
+        const c1y = y - r * 1.38;
+        const c2x = x + side * r * 1.02;
+        const c2y = y - r * 1.26;
+        const hornGrad = ctx.createLinearGradient(bx1, by, tipX, tipY);
         hornGrad.addColorStop(0, '#3a0d14');
         hornGrad.addColorStop(0.45, '#9c1f2e');
         hornGrad.addColorStop(0.85, '#ff6b3d');
         hornGrad.addColorStop(1, '#ffd166');
+        ctx.shadowColor = 'rgba(255, 70, 40, 0.45)';
+        ctx.shadowBlur = 7;
         ctx.beginPath();
-        ctx.moveTo(x + side * r * 0.58, yy + r * 0.05);
-        ctx.quadraticCurveTo(x + side * r * 1.02, yy - r * 0.85, x + side * r * 0.34, yy - r * 1.0);
-        ctx.quadraticCurveTo(x + side * r * 0.4, yy - r * 0.48, x + side * r * 0.22, yy + r * 0.05);
+        ctx.moveTo(bx1, by);
+        ctx.quadraticCurveTo(c1x, c1y, tipX, tipY);
+        ctx.quadraticCurveTo(c2x, c2y, bx2, by);
+        ctx.quadraticCurveTo(x + side * r * 0.44, y - r * 0.64, bx1, by);
         ctx.closePath();
         ctx.fillStyle = hornGrad;
         ctx.fill();
@@ -1544,24 +1553,24 @@ function drawAccessory(p, x, y, r) {
         ctx.lineWidth = 1.3;
         ctx.stroke();
 
-        // Рёбра на роге.
-        ctx.strokeStyle = 'rgba(255, 190, 140, 0.35)';
-        ctx.lineWidth = 1;
-        const ribs = [
-          [0.48, -0.3, 0.63, -0.36],
-          [0.42, -0.55, 0.58, -0.6],
-          [0.37, -0.76, 0.53, -0.78]
-        ];
-        for (const [x1, y1, x2, y2] of ribs) {
+        // Рёбра поперёк рога.
+        ctx.strokeStyle = 'rgba(255, 190, 140, 0.4)';
+        ctx.lineWidth = 1.2;
+        ctx.lineCap = 'round';
+        const qp = (p0, c, p1, t) => {
+          const u = 1 - t;
+          return u * u * p0 + 2 * u * t * c + t * t * p1;
+        };
+        for (const t of [0.3, 0.55, 0.78]) {
           ctx.beginPath();
-          ctx.moveTo(x + side * r * x1, yy + r * y1);
-          ctx.lineTo(x + side * r * x2, yy + r * y2);
+          ctx.moveTo(qp(bx1, c1x, tipX, t), qp(by, c1y, tipY, t));
+          ctx.lineTo(qp(bx2, c2x, tipX, t), qp(by, c2y, tipY, t));
           ctx.stroke();
         }
 
         // Раскалённый кончик.
         ctx.beginPath();
-        ctx.arc(x + side * r * 0.36, yy - r * 0.97, r * 0.07, 0, Math.PI * 2);
+        ctx.arc(tipX - side * r * 0.02, tipY + r * 0.08, r * 0.06, 0, Math.PI * 2);
         ctx.fillStyle = '#fff0b0';
         ctx.fill();
       }
@@ -1741,16 +1750,12 @@ function drawAccessory(p, x, y, r) {
       ctx.strokeStyle = 'rgba(110, 125, 160, 0.45)';
       ctx.lineWidth = 1.2;
       ctx.stroke();
-      // Пушистые бугорки по краю опушки.
-      ctx.fillStyle = '#ffffff';
-      for (let i = 0; i < 7; i++) {
-        const t = i / 6;
-        const px = x - r * 0.78 + t * r * 1.56;
-        const py = y - r * 0.66 + Math.sin(t * Math.PI) * r * 0.12;
-        ctx.beginPath();
-        ctx.arc(px, py, r * 0.13, 0, Math.PI * 2);
-        ctx.fill();
-      }
+      // Мягкий блик на опушке.
+      ctx.beginPath();
+      ctx.ellipse(x - r * 0.2, y - r * 0.72, r * 0.42, r * 0.06, 0, Math.PI, 0, true);
+      ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
 
       // Помпон с бликом.
       const pomGrad = ctx.createRadialGradient(tipX - r * 0.08, tipY - r * 0.09, 1, tipX, tipY, r * 0.28);
@@ -1836,12 +1841,11 @@ function drawAccessory(p, x, y, r) {
         tipColor: '#ffffff',
         gems: ['#ffffff', '#bfefff', '#ffffff']
       });
-      // Блик на ободе.
+      // Мягкий блик у левого края обода.
       ctx.beginPath();
-      ctx.ellipse(x - r * 0.15, y - r * 0.72, r * 0.6, r * 0.06, -0.1, Math.PI, 0, true);
-      ctx.strokeStyle = 'rgba(255,255,255,0.9)';
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
+      ctx.ellipse(x - r * 0.62, y - r * 0.66, r * 0.12, r * 0.16, 0.25, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255,255,255,0.55)';
+      ctx.fill();
       break;
     }
   }
