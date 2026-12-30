@@ -358,7 +358,11 @@ const httpServer = http.createServer((req, res) => {
   for (const room of rooms) {
     for (const p of room.players.values()) if (!p.dead) online++;
   }
-  res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.writeHead(200, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Access-Control-Allow-Origin': '*',
+    'Cache-Control': 'no-store'
+  });
   res.end(JSON.stringify({
     ok: true,
     name: 'burnout-io-mp',
@@ -386,9 +390,11 @@ wss.on('connection', ws => {
 
     if (msg.t === 'join') {
       if (ws.player) return;
+      const want = Number(msg.room);
+      const askedRoom = Number.isInteger(want) && want >= 1 && want <= ROOM_COUNT;
       const room = pickRoom(msg.room, ws);
       if (!room) {
-        send(ws, { t: 'error', code: 'full' });
+        send(ws, { t: 'error', code: askedRoom ? 'roomfull' : 'full', room: askedRoom ? want : 0 });
         try { ws.close(); } catch (e) {}
         return;
       }

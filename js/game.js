@@ -502,16 +502,18 @@ const COS_CAROUSELS = {};
 let cosDrag = null;
 let lastCosSoundAt = 0;
 
+function cosPlaySound() {
+  const now = performance.now();
+  if (now - lastCosSoundAt < 70) return;
+  lastCosSoundAt = now;
+  playUiClickSound();
+}
+
 function setCosmeticValue(kind, item) {
   if (settings[kind] === item) return;
   settings[kind] = item;
   saveSettings();
-  applySettingsToUI();
-  const now = performance.now();
-  if (now - lastCosSoundAt > 55) {
-    lastCosSoundAt = now;
-    playUiClickSound();
-  }
+  cosPlaySound();
 }
 
 function buildCosCarousel(kind) {
@@ -519,6 +521,8 @@ function buildCosCarousel(kind) {
   const holder = document.getElementById(kind + 'Picker');
   if (!holder || !conf) return null;
 
+  // Снимаем прошлую сборку: старые слушатели и анимация не должны жить.
+  if (holder._cosCleanup) holder._cosCleanup();
   holder.innerHTML = '';
   const n = conf.items.length;
   const state = {
@@ -540,7 +544,9 @@ function buildCosCarousel(kind) {
     dragVel: 0,
     wheelAcc: 0,
     wheelAt: 0,
-    stepPx: 46
+    stepPx: 46,
+    radius: 90,
+    angle: Math.PI / 6
   };
   state.target = state.pos;
 
@@ -580,39 +586,56 @@ function buildCosCarousel(kind) {
     return d;
   };
 
-  state.layout = function () {
+  // Размеры читаем один раз при сборке и при смене размера окна,
+  // а не на каждом кадре анимации.
+  state.readMetrics = function () {
     const style = getComputedStyle(holder);
-    const radius = parseFloat(style.getPropertyValue('--cos-radius')) || 90;
-    const angleStep = (parseFloat(style.getPropertyValue('--cos-angle')) || 30) * Math.PI / 180;
+    state.radius = parseFloat(style.getPropertyValue('--cos-radius')) || 90;
+    state.angle = (parseFloat(style.getPropertyValue('--cos-angle')) || 30) * Math.PI / 180;
     state.stepPx = parseFloat(style.getPropertyValue('--cos-drag-step')) || 46;
-    state.items.forEach((el, i) => {
+  };
+
+  state.layout = function () {
+    const radius = state.radius;
+    const angleStep = state.angle;
+    for (let i = 0; i < state.items.length; i++) {
+      const el = state.items[i];
       const d = state.deltaOf(i);
       const ad = Math.abs(d);
       if (ad > 1.98) {
-        el.style.visibility = 'hidden';
-        el.style.pointerEvents = 'none';
-        return;
+        if (!el._cosHidden) {
+          el.style.visibility = 'hidden';
+          el.style.pointerEvents = 'none';
+          el._cosHidden = true;
+        }
+        continue;
+      }
+      if (el._cosHidden) {
+        el.style.visibility = 'visible';
+        el.style.pointerEvents = '';
+        el._cosHidden = false;
       }
       const a = d * angleStep;
       const y = Math.sin(a) * radius;
       const z = (Math.cos(a) - 1) * radius;
       const scale = 1.08 - Math.min(ad, 2) * 0.1;
       const opacity = ad <= 0.5 ? 1 : Math.max(0.2, 1 - (ad - 0.5) * 0.42);
-      el.style.visibility = 'visible';
-      el.style.pointerEvents = '';
-      el.style.opacity = String(opacity);
+      el.style.opacity = opacity.toFixed(2);
       el.style.zIndex = String(100 - Math.round(ad * 10));
-      el.style.transform = 'translate(-50%, -50%) translateY(' + y.toFixed(1) + 'px) translateZ(' +
+      el.style.transform = 'translate(-50%,-50%) translateY(' + y.toFixed(1) + 'px) translateZ(' +
         z.toFixed(1) + 'px) rotateX(' + (-a).toFixed(3) + 'rad) scale(' + scale.toFixed(3) + ')';
-    });
+    }
   };
 
   state.applySelection = function (force) {
     state.layout();
     const idx = state.nearest();
     if (!force && idx === state.selected) return;
+    const prev = state.selected;
     state.selected = idx;
     count.textContent = (idx + 1) + ' / ' + n;
+    if (prev >= 0 && state.items[prev]) state.items[prev].classList.remove('selected');
+    if (state.items[idx]) state.items[idx].classList.add('selected');
     setCosmeticValue(kind, conf.items[idx]);
   };
 
@@ -625,7 +648,7 @@ function buildCosCarousel(kind) {
       state.applySelection();
       return;
     }
-    state.pos += diff * 0.24;
+    state.pos += diff * 0.3;
     state.applySelection();
     state.raf = requestAnimationFrame(state.tick);
   };
@@ -656,7 +679,7 @@ function buildCosCarousel(kind) {
     btn.addEventListener('click', () => {
       if (performance.now() < state.suppressClick) return;
       if (idx === state.nearest()) {
-        playUiClickSound();
+        cosPlaySound();
         return;
       }
       state.goTo(idx);
@@ -664,6 +687,8 @@ function buildCosCarousel(kind) {
     drum.appendChild(btn);
     state.items.push(btn);
   });
+
+  const ac = new AbortController();
 
   holder.addEventListener('wheel', e => {
     e.preventDefault();
@@ -676,7 +701,7 @@ function buildCosCarousel(kind) {
     const dir = state.wheelAcc > 0 ? 1 : -1;
     state.wheelAcc = 0;
     state.step(dir);
-  }, { passive: false });
+  }, { passive: false, signal: ac.signal });
 
   holder.addEventListener('pointerdown', e => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -690,8 +715,15 @@ function buildCosCarousel(kind) {
     state.dragLastT = performance.now();
     state.dragVel = 0;
     cosDrag = { state, id: e.pointerId };
-  });
+  }, { signal: ac.signal });
 
+  holder._cosCleanup = function () {
+    ac.abort();
+    if (state.raf) { cancelAnimationFrame(state.raf); state.raf = 0; }
+    if (cosDrag && cosDrag.state === state) cosDrag = null;
+  };
+
+  state.readMetrics();
   state.applySelection(true);
   return state;
 }
@@ -729,7 +761,7 @@ window.addEventListener('pointercancel', endCosDrag);
 window.addEventListener('resize', () => {
   COS_TABS.forEach(kind => {
     const st = COS_CAROUSELS[kind];
-    if (st) st.layout();
+    if (st) { st.readMetrics(); st.layout(); }
   });
 });
 
@@ -989,6 +1021,8 @@ document.addEventListener('click', e => {
   if (!target || !target.closest) return;
   const el = target.closest('button, .color-swatch, .settings-icon, .toggle, .cos-item');
   if (!el || el.id === 'dashBtn') return;
+  // У карусели свой звук: он играет только при смене выбранной карточки.
+  if (el.closest && el.closest('.cos-carousel')) return;
   initAudio();
   playUiClickSound();
 }, true);
@@ -3205,12 +3239,39 @@ function startFromMenu() {
   });
 }
 
-// ===== Мультиплеер: выбор сервера и вход из меню =====
+// ===== Мультиплеер: выбор сервера, комнаты и вход из меню =====
+let mpModalStep = 'region';
+let mpModalRegion = 'eu';
+
+function applyMpModalTexts() {
+  const title = document.getElementById('mpRegionTitle');
+  const hint = document.getElementById('mpRegionHint');
+  const action = document.getElementById('mpRegionAction');
+  if (title) title.textContent = t(mpModalStep === 'room' ? 'mpRoomTitle' : 'mpRegionTitle');
+  if (hint) hint.textContent = t(mpModalStep === 'room' ? 'mpRoomHint' : 'mpRegionHint');
+  if (action) action.textContent = t('mpRegionBack');
+}
+
+function savedMpRegion() {
+  try { return localStorage.getItem('burnout_mp_region') || 'eu'; } catch (e) { return 'eu'; }
+}
+
+function savedMpRoom() {
+  try {
+    const n = parseInt(localStorage.getItem('burnout_mp_room') || '1', 10);
+    return n >= 1 && n <= 10 ? n : 1;
+  } catch (e) { return 1; }
+}
+
 function renderMpRegions() {
+  mpModalStep = 'region';
+  applyMpModalTexts();
   const list = document.getElementById('mpRegionList');
+  const roomList = document.getElementById('mpRoomList');
+  if (roomList) roomList.hidden = true;
+  if (list) list.hidden = false;
   if (!list || !window.Multiplayer || !Multiplayer.regions) return;
-  let saved = 'eu';
-  try { saved = localStorage.getItem('burnout_mp_region') || 'eu'; } catch (e) {}
+  const saved = savedMpRegion();
   list.innerHTML = '';
   Multiplayer.regions.forEach(r => {
     const btn = document.createElement('button');
@@ -3221,9 +3282,60 @@ function renderMpRegions() {
     const name = t(r.key);
     btn.innerHTML = '<span class="mp-region-name">' + escapeHtml(name) + '</span>' +
       (r.available ? '' : '<span class="mp-region-soon">' + escapeHtml(t('mpRegionSoon')) + '</span>');
-    btn.addEventListener('click', () => selectMpRegion(r.id));
+    btn.addEventListener('click', () => openMpRooms(r.id));
     list.appendChild(btn);
   });
+}
+
+function openMpRooms(regionId, silent) {
+  const region = window.Multiplayer && Multiplayer.regions
+    ? Multiplayer.regions.find(r => r.id === regionId) : null;
+  if (!region || !region.available) return;
+  mpModalStep = 'room';
+  mpModalRegion = regionId;
+  const list = document.getElementById('mpRegionList');
+  const roomList = document.getElementById('mpRoomList');
+  if (list) list.hidden = true;
+  if (!roomList) return;
+  roomList.hidden = false;
+  applyMpModalTexts();
+  const saved = savedMpRoom();
+  roomList.innerHTML = '';
+  for (let room = 1; room <= 10; room++) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'mp-room-btn' + (room === saved ? ' selected' : '');
+    btn.dataset.room = String(room);
+    btn.innerHTML = '<span class="mp-room-name">' + escapeHtml(t('mpRoom', { n: room })) + '</span>' +
+      '<span class="mp-room-count" data-room="' + room + '"></span>';
+    btn.addEventListener('click', () => joinMpRoom(regionId, room));
+    roomList.appendChild(btn);
+  }
+  refreshMpRoomCounts(region);
+}
+
+// Число игроков в комнатах берём из /health сервера. Если сервер недоступен,
+// список комнат всё равно работает: счётчики просто останутся пустыми.
+function refreshMpRoomCounts(region) {
+  if (!region || typeof fetch !== 'function') return;
+  if (!window.Multiplayer || typeof Multiplayer.urlFor !== 'function') return;
+  const wsUrl = Multiplayer.urlFor(region.id);
+  if (!wsUrl) return;
+  const base = wsUrl.replace(/^wss:/i, 'https:').replace(/^ws:/i, 'http:');
+  const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = setTimeout(() => { if (ctrl) { try { ctrl.abort(); } catch (e) {} } }, 4000);
+  fetch(base + '/health', ctrl ? { signal: ctrl.signal } : {})
+    .then(r => (r.ok ? r.json() : null))
+    .then(data => {
+      clearTimeout(timer);
+      if (!data || !Array.isArray(data.roomList)) return;
+      if (mpModalStep !== 'room' || mpModalRegion !== region.id) return;
+      data.roomList.forEach(item => {
+        const el = document.querySelector('#mpRoomList .mp-room-count[data-room="' + item.id + '"]');
+        if (el) el.textContent = t('mpRoomCount', { n: item.players });
+      });
+    })
+    .catch(() => { clearTimeout(timer); });
 }
 
 function startMultiplayerFromMenu() {
@@ -3241,12 +3353,21 @@ function closeMpRegionModal() {
   syncBackGuard();
 }
 
-function selectMpRegion(id) {
+// Кнопка «Назад»: из списка комнат — к выбору сервера, из серверов — закрыть.
+function mpRegionBack() {
+  if (mpModalStep === 'room') {
+    renderMpRegions();
+  } else {
+    closeMpRegionModal();
+  }
+}
+
+function joinMpRoom(regionId, room) {
   if (!window.Multiplayer) return;
   document.getElementById('mpRegionModal').classList.remove('show');
   const nick = readNickFromMenu();
   if (nick === null) return;
-  playUiClickSound();
+  try { localStorage.setItem('burnout_mp_room', String(room)); } catch (e) {}
   document.getElementById('mainMenu').classList.add('hidden');
   document.getElementById('ingameSettingsIcon').style.display = 'flex';
   document.getElementById('resultModal').classList.remove('show');
@@ -3258,7 +3379,8 @@ function selectMpRegion(id) {
     head: settings.head,
     trail: settings.trail,
     dash: settings.dash,
-    region: id
+    region: regionId,
+    room
   });
 }
 
@@ -3944,6 +4066,11 @@ window.onLanguageChanged = function () {
   applySettingsToUI();
   if (window.Multiplayer && typeof Multiplayer.onLanguageChanged === 'function') {
     Multiplayer.onLanguageChanged();
+  }
+  const mpModal = document.getElementById('mpRegionModal');
+  if (mpModal && mpModal.classList.contains('show')) {
+    if (mpModalStep === 'room') openMpRooms(mpModalRegion, true);
+    else renderMpRegions();
   }
 };
 

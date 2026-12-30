@@ -261,11 +261,12 @@
 
 <div id="mpRegionModal">
   <div class="settings-card mp-region-card">
-    <h2 data-i18n="mpRegionTitle">Выберите сервер</h2>
-    <div class="mp-region-hint" data-i18n="mpRegionHint">10 комнат по 30 игроков. Комната подбирается автоматически.</div>
+    <h2 id="mpRegionTitle" data-i18n="mpRegionTitle">Выберите сервер</h2>
+    <div class="mp-region-hint" id="mpRegionHint" data-i18n="mpRegionHint">10 комнат по 30 игроков. После выбора сервера выберите комнату.</div>
     <div class="mp-region-list" id="mpRegionList"></div>
+    <div class="mp-room-list" id="mpRoomList" hidden></div>
     <div class="settings-actions">
-      <button class="settings-close" onclick="closeMpRegionModal()" data-i18n="mpRegionBack">Назад</button>
+      <button class="settings-close" id="mpRegionAction" onclick="mpRegionBack()" data-i18n="mpRegionBack">Назад</button>
     </div>
   </div>
 </div>

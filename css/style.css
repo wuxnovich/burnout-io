@@ -1096,8 +1096,8 @@ body.in-yandex .rules-card {
 #cosmeticsModal {
   position: fixed; inset: 0; display: none;
   align-items: center; justify-content: center;
-  background: rgba(0,0,0,0.75); backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  /* Без размытия фона: анимированный барабан под blur сильно тормозит на телефонах. */
+  background: rgba(0,0,0,0.84);
   z-index: 250;
   padding: 12px;
 }
@@ -1160,9 +1160,25 @@ body.in-yandex .rules-card {
   cursor: grab;
 }
 .cos-carousel:active { cursor: grabbing; }
+/* Подсветка под центральной карточкой. */
+.cos-carousel::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: min(290px, 88%);
+  height: 64px;
+  transform: translate(-50%, -50%);
+  border-radius: 14px;
+  background: radial-gradient(ellipse at center, rgba(78,205,196,0.22), rgba(78,205,196,0.05) 60%, transparent 72%);
+  box-shadow: 0 0 26px rgba(78,205,196,0.14);
+  pointer-events: none;
+  z-index: 0;
+}
 .cos-drum {
   position: absolute;
   inset: 0;
+  z-index: 1;
   transform-style: preserve-3d;
 }
 .cos-drum .cos-item {
@@ -1293,6 +1309,7 @@ body.in-yandex .cos-card { max-height: 100%; overflow-y: auto; }
   .cos-tabs { margin-bottom: 8px; }
   .cos-tab { padding: 6px 8px; font-size: 12px; }
   .cos-carousel { --cos-radius: 56px; --cos-angle: 32deg; --cos-drag-step: 34px; height: 104px; }
+  .cos-carousel::before { height: 46px; width: min(230px, 84%); }
   .cos-drum .cos-item { padding: 5px 8px; font-size: 11px; gap: 6px; }
   .cos-drum .cos-item .cos-ico { width: 24px; height: 24px; flex-basis: 24px; font-size: 14px; }
   .cos-drum .cos-item .cos-ico-label { font-size: 11px; }
@@ -1328,6 +1345,8 @@ body.in-yandex .cos-card { max-height: 100%; overflow-y: auto; }
   grid-template-columns: 1fr 1fr;
   gap: 8px;
 }
+.mp-region-list[hidden],
+.mp-room-list[hidden] { display: none; }
 .mp-region-btn {
   display: flex;
   align-items: center;
@@ -1367,12 +1386,56 @@ body.in-yandex .cos-card { max-height: 100%; overflow-y: auto; }
   color: rgba(255,255,255,0.65);
   white-space: nowrap;
 }
+.mp-room-list {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.mp-room-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #fff;
+  background: linear-gradient(145deg, rgba(255,255,255,0.09), rgba(255,255,255,0.035));
+  border: 1px solid rgba(255,255,255,0.14);
+  border-radius: 10px;
+  cursor: pointer;
+  font-family: inherit;
+  text-align: left;
+  transition: background 0.15s, border-color 0.15s, transform 0.15s;
+  touch-action: manipulation;
+}
+.mp-room-btn:hover {
+  background: rgba(255,255,255,0.16);
+  transform: translateY(-1px);
+}
+.mp-room-btn.selected {
+  border-color: #4ecdc4;
+  color: #7ff0e7;
+  background: linear-gradient(145deg, rgba(78,205,196,0.24), rgba(78,205,196,0.08));
+}
+.mp-room-name { white-space: nowrap; }
+.mp-room-count {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  color: rgba(255,255,255,0.5);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.mp-room-btn.selected .mp-room-count { color: rgba(127,240,231,0.8); }
 
 @media (orientation: landscape) and (max-height: 520px) {
   .mp-region-card { padding: 14px 18px; }
   .mp-region-hint { margin: -2px 0 8px; font-size: 11px; }
   .mp-region-list { grid-template-columns: repeat(3, 1fr); gap: 6px; }
   .mp-region-btn { padding: 7px 9px; font-size: 12px; }
+  .mp-room-list { grid-template-columns: repeat(5, 1fr); gap: 6px; }
+  .mp-room-btn { flex-direction: column; gap: 2px; padding: 6px 4px; font-size: 11px; text-align: center; }
+  .mp-room-count { font-size: 10px; }
 }
 
 /* ===== Мультиплеер ===== */

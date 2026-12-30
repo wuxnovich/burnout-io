@@ -30,6 +30,7 @@
     region: 'eu',
     room: 0,
     rooms: 0,
+    wantRoom: 0,
     remotes: new Map(),
     lastInputAt: 0,
     lastDashSent: false,
@@ -82,6 +83,7 @@
     if (mode === 'connecting') return tr('mpConnecting');
     if (mode === 'waking') return tr('mpWaking');
     if (mode === 'error') return tr('mpError');
+    if (mode === 'roomfull') return tr('mpRoomFull');
     if (mode === 'lost') return tr('mpLost');
     return '';
   }
@@ -92,7 +94,7 @@
     const text = $('mpStatusText');
     if (text) text.textContent = statusText(mode);
     const retry = $('mpRetryBtn');
-    if (retry) retry.style.display = (mode === 'error' || mode === 'lost') ? '' : 'none';
+    if (retry) retry.style.display = (mode === 'error' || mode === 'roomfull' || mode === 'lost') ? '' : 'none';
     if (box) box.classList.add('show');
   }
 
@@ -146,6 +148,8 @@
     S.opts = opts;
     S.region = opts.region && regionUrl(opts.region) ? opts.region : 'eu';
     try { localStorage.setItem(REGION_STORAGE_KEY, S.region); } catch (e) {}
+    const wantRoom = Number(opts.room);
+    S.wantRoom = Number.isInteger(wantRoom) && wantRoom >= 1 && wantRoom <= 10 ? wantRoom : 0;
     S.room = 0;
     S.rooms = 0;
     S.id = null;
@@ -197,7 +201,9 @@
     ws.onopen = () => {
       if (S.ws !== ws) return;
       clearTimeout(S.wakeTimer);
-      send({ t: 'join', name: S.opts.name, color: S.opts.color, head: S.opts.head, trail: S.opts.trail, dash: S.opts.dash });
+      const join = { t: 'join', name: S.opts.name, color: S.opts.color, head: S.opts.head, trail: S.opts.trail, dash: S.opts.dash };
+      if (S.wantRoom) join.room = S.wantRoom;
+      send(join);
     };
 
     ws.onmessage = ev => {
@@ -215,10 +221,14 @@
       } else if (msg.t === 'death') {
         onDeath(msg);
       } else if (msg.t === 'error') {
-        showStatus('error');
-        if (msg.code === 'full') {
-          const text = $('mpStatusText');
-          if (text) text.textContent = tr('mpServerFull');
+        if (msg.code === 'roomfull') {
+          showStatus('roomfull');
+        } else {
+          showStatus('error');
+          if (msg.code === 'full') {
+            const text = $('mpStatusText');
+            if (text) text.textContent = tr('mpServerFull');
+          }
         }
       }
     };
@@ -242,7 +252,7 @@
         if (pause) pause.classList.remove('show');
         YandexSDK.gameplayStop();
         showStatus('lost');
-      } else if (S.statusMode !== 'error') {
+      } else if (S.statusMode !== 'error' && S.statusMode !== 'roomfull') {
         showStatus('error');
       }
     };
@@ -590,7 +600,8 @@
     frame,
     sendNeutralInput,
     onLanguageChanged,
-    regions: REGIONS.map(r => ({ id: r.id, key: r.key, available: !!r.url })),
+    regions: REGIONS.map(r => ({ id: r.id, key: r.key, url: r.url, available: !!r.url })),
+    urlFor: regionId => serverUrl(regionId || 'eu'),
     get active() { return S.active; },
     get id() { return S.id; },
     get region() { return S.region; },
