@@ -1,7 +1,7 @@
 // ===== Сервер мультиплеера Burnout.io =====
-// На одном сервере 10 комнат, в каждой до 30 игроков. У каждой комнаты своя
-// арена, зоны, аптечки и игроки. Сервер сам считает движение, нагрев, бой и
-// возрождение, а клиентам рассылает состояние 15 раз в секунду.
+// На одном сервере 10 комнат, в каждой до 30 игроков. У каждой комнаты свои
+// игроки, зоны, аптечки и бесконечная карта (чанки вокруг игроков). Сервер сам
+// считает движение, нагрев и бой, а клиентам рассылает состояние 15 раз в секунду.
 // Правила совпадают с js/game.js.
 
 const http = require('http');
@@ -35,11 +35,13 @@ const HEAL_RADIUS = 12;
 const HEAL_PERCENT = 0.25;
 const HEAL_RESPAWN_TIME = 5.5;
 
-// ===== Арена и комнаты =====
-const ARENA_RADIUS = 3600;
-const ZONE_COUNT = 30;
-const HEAL_COUNT = 60;
-const RESPAWN_TIME = 3;
+// ===== Мир и комнаты =====
+// Карта бесконечная. Мир строится кусками (чанками) вокруг игроков:
+// зоны охлаждения и аптечки появляются при подходе и удаляются, когда игроки
+// ушли далеко. У каждой комнаты свой набор чанков.
+const CHUNK_SIZE = 900;
+const CHUNK_VIEW = 2; // сколько чанков в каждую сторону от игрока держать активными
+const WORLD_REFRESH_TICKS = 15; // раз в 0.5 секунды проверяем, какие чанки нужны
 const ROOM_COUNT = 10;
 const MAX_PLAYERS_PER_ROOM = 30;
 const MAX_PLAYERS = ROOM_COUNT * MAX_PLAYERS_PER_ROOM;
@@ -64,36 +66,105 @@ const round = (v, p = 1) => {
   return Math.round(v * m) / m;
 };
 
-function randomPointInDisk(radius) {
-  const angle = Math.random() * Math.PI * 2;
-  const r = Math.sqrt(Math.random()) * radius;
-  return { x: Math.cos(angle) * r, y: Math.sin(angle) * r };
-}
-
 // ===== Комнаты =====
 function createRoom(id) {
-  const room = {
+  return {
     id,
     players: new Map(),
     zones: [],
     heals: [],
+    chunks: new Map(),
     tickCounter: 0
   };
-  for (let i = 0; i < ZONE_COUNT; i++) {
-    const pt = randomPointInDisk(ARENA_RADIUS - 300);
-    room.zones.push({ x: pt.x, y: pt.y, r: ZONE_RADIUS });
-  }
-  for (let i = 0; i < HEAL_COUNT; i++) {
-    const pt = randomPointInDisk(ARENA_RADIUS - 120);
-    room.heals.push({ x: pt.x, y: pt.y, timer: 0 });
-  }
-  return room;
 }
 
 const rooms = [];
 for (let i = 1; i <= ROOM_COUNT; i++) rooms.push(createRoom(i));
 
 let nextId = 1;
+let nextWorldId = 1;
+
+// Создаёт один чанк: зону охлаждения (с вероятностью 50%) и до двух аптечек.
+// Возвращает новые объекты для рассылки клиентам или null, если чанк уже есть.
+function ensureChunk(room, cx, cy) {
+  const key = cx + ',' + cy;
+  if (room.chunks.has(key)) return null;
+  const ch = { key, cx, cy, zones: [], heals: [] };
+  room.chunks.set(key, ch);
+  const added = { zones: [], heals: [] };
+  const x0 = cx * CHUNK_SIZE;
+  const y0 = cy * CHUNK_SIZE;
+  if (Math.random() < 0.5) {
+    const x = x0 + rand(100, CHUNK_SIZE - 100);
+    const y = y0 + rand(100, CHUNK_SIZE - 100);
+    const z = { id: nextWorldId++, x, y, r: ZONE_RADIUS, chunk: ch };
+    room.zones.push(z);
+    ch.zones.push(z);
+    added.zones.push([z.id, round(x), round(y)]);
+  }
+  for (let i = 0; i < 2; i++) {
+    if (Math.random() >= 0.35) continue;
+    const x = x0 + rand(60, CHUNK_SIZE - 60);
+    const y = y0 + rand(60, CHUNK_SIZE - 60);
+    const h = { id: nextWorldId++, x, y, timer: 0, chunk: ch };
+    room.heals.push(h);
+    ch.heals.push(h);
+    added.heals.push([h.id, round(x), round(y), 0]);
+  }
+  return added;
+}
+
+// Держит активными чанки вокруг всех игроков комнаты и рассылает изменения.
+function refreshWorld(room, skipWs) {
+  if (room.players.size === 0) {
+    room.zones.length = 0;
+    room.heals.length = 0;
+    room.chunks.clear();
+    return;
+  }
+  const need = new Set();
+  for (const p of room.players.values()) {
+    const pcx = Math.floor(p.x / CHUNK_SIZE);
+    const pcy = Math.floor(p.y / CHUNK_SIZE);
+    for (let dx = -CHUNK_VIEW; dx <= CHUNK_VIEW; dx++) {
+      for (let dy = -CHUNK_VIEW; dy <= CHUNK_VIEW; dy++) {
+        if (dx * dx + dy * dy > CHUNK_VIEW * CHUNK_VIEW + 1) continue;
+        need.add((pcx + dx) + ',' + (pcy + dy));
+      }
+    }
+  }
+  const addZ = [];
+  const addH = [];
+  for (const key of need) {
+    if (room.chunks.has(key)) continue;
+    const i = key.indexOf(',');
+    const cx = Number(key.slice(0, i));
+    const cy = Number(key.slice(i + 1));
+    const added = ensureChunk(room, cx, cy);
+    if (!added) continue;
+    for (const z of added.zones) addZ.push(z);
+    for (const h of added.heals) addH.push(h);
+  }
+  const del = [];
+  for (const ch of [...room.chunks.values()]) {
+    if (need.has(ch.key)) continue;
+    room.chunks.delete(ch.key);
+    for (const z of ch.zones) del.push(z.id);
+    for (const h of ch.heals) del.push(h.id);
+  }
+  if (del.length) {
+    const delSet = new Set(del);
+    room.zones = room.zones.filter(z => !delSet.has(z.id));
+    room.heals = room.heals.filter(h => !delSet.has(h.id));
+  }
+  if (!addZ.length && !addH.length && !del.length) return;
+  const msg = { t: 'world', z: addZ, h: addH, d: del };
+  const data = JSON.stringify(msg);
+  for (const p of room.players.values()) {
+    if (p.ws === skipWs || p.ws.readyState !== 1) continue;
+    try { p.ws.send(data); } catch (e) {}
+  }
+}
 
 // Сначала заполняем первую комнату до 30 человек, потом следующую.
 // Если игрок сам попросил комнату (msg.room), пробуем её.
@@ -126,16 +197,23 @@ function cleanFromList(raw, list, fallback) {
   return list.indexOf(raw) !== -1 ? raw : fallback;
 }
 
+// Точка появления: рядом с одним из живых игроков комнаты.
+// Если живых нет — недалеко от начала координат.
 function spawnPoint(room) {
+  const alive = [...room.players.values()].filter(p => !p.dead);
+  const anchor = alive.length ? alive[Math.floor(Math.random() * alive.length)] : { x: 0, y: 0 };
   for (let attempt = 0; attempt < 20; attempt++) {
-    const pt = randomPointInDisk(ARENA_RADIUS * 0.72);
+    const angle = Math.random() * Math.PI * 2;
+    const r = 500 + Math.random() * 1200;
+    const x = anchor.x + Math.cos(angle) * r;
+    const y = anchor.y + Math.sin(angle) * r;
     let ok = true;
     for (const p of room.players.values()) {
-      if (!p.dead && dist2(pt.x, pt.y, p.x, p.y) < 300 * 300) { ok = false; break; }
+      if (!p.dead && dist2(x, y, p.x, p.y) < 300 * 300) { ok = false; break; }
     }
-    if (ok) return pt;
+    if (ok) return { x, y };
   }
-  return randomPointInDisk(ARENA_RADIUS * 0.72);
+  return { x: anchor.x + rand(-1000, 1000), y: anchor.y + rand(-1000, 1000) };
 }
 
 function stateOf(p) {
@@ -156,6 +234,7 @@ function stateOf(p) {
     dt: round(Math.max(0, p.dashTimer), 2),
     k: p.kills,
     d: p.deaths,
+    dmg: round(p.damageDealt || 0),
     rt: round(Math.max(0, p.respawnTimer), 1)
   };
 }
@@ -197,7 +276,8 @@ function killPlayer(room, p, killer, cause) {
   p.dead = true;
   p.hp = 0;
   p.deaths++;
-  p.respawnTimer = RESPAWN_TIME;
+  // Автоматического возрождения нет: игрок сам нажимает «Играть снова».
+  p.respawnTimer = 0;
   p.vx = 0;
   p.vy = 0;
   p.dashTimer = 0;
@@ -225,11 +305,8 @@ function tickRoom(room) {
   const healRange2 = healRange * healRange;
 
   for (const p of room.players.values()) {
-    if (p.dead) {
-      p.respawnTimer -= dt;
-      if (p.respawnTimer <= 0) respawn(room, p);
-      continue;
-    }
+    // Мёртвый игрок ждёт, пока клиент пришлёт respawn.
+    if (p.dead) continue;
 
     if (p.invuln > 0) p.invuln -= dt;
     if (p.dashCooldown > 0) p.dashCooldown -= dt;
@@ -265,14 +342,6 @@ function tickRoom(room) {
     p.x += p.vx * dt * 60;
     p.y += p.vy * dt * 60;
 
-    // Граница арены.
-    const dc = Math.hypot(p.x, p.y);
-    const maxDist = ARENA_RADIUS - PLAYER_RADIUS;
-    if (dc > maxDist) {
-      p.x = (p.x / dc) * maxDist;
-      p.y = (p.y / dc) * maxDist;
-    }
-
     if (p.temp >= BURNOUT_TEMP) {
       killPlayer(room, p, null, 'burnout');
       continue;
@@ -295,7 +364,7 @@ function tickRoom(room) {
           p.hp = Math.min(MAX_HP, p.hp + (MAX_HP - p.hp) * HEAL_PERCENT);
         }
         h.timer = HEAL_RESPAWN_TIME;
-        broadcast(room, { t: 'heal', i });
+        broadcast(room, { t: 'heal', id: h.id });
       }
     }
   }
@@ -329,6 +398,7 @@ function tickRoom(room) {
       const colder = tempDiff > 0 ? b : a;
       const dmg = CONTACT_DPS * dt * (1 + Math.abs(tempDiff) / 60);
       colder.hp -= dmg;
+      hotter.damageDealt = (hotter.damageDealt || 0) + dmg;
       colder.lastAttacker = hotter;
       if (colder.hp <= 0) {
         // Убийство засчитываем сразу, чтобы не потерять атакующего.
@@ -343,6 +413,7 @@ function tickRoom(room) {
   }
 
   if (room.tickCounter % SEND_EVERY === 0) broadcastState(room);
+  if (room.tickCounter % WORLD_REFRESH_TICKS === 0) refreshWorld(room);
   room.tickCounter++;
 }
 
@@ -420,12 +491,16 @@ wss.on('connection', ws => {
         invuln: SPAWN_INVULN,
         kills: 0,
         deaths: 0,
+        damageDealt: 0,
         respawnTimer: 0,
         lastAttacker: null,
         input: { mx: 0, my: 0, dash: false }
       };
       ws.player = p;
       room.players.set(p.id, p);
+      // Создаём чанки вокруг нового игрока. Ему всё придёт в welcome,
+      // остальным — сообщением world.
+      refreshWorld(room, ws);
       send(ws, {
         t: 'welcome',
         id: p.id,
@@ -433,9 +508,8 @@ wss.on('connection', ws => {
         rooms: ROOM_COUNT,
         roomPlayers: room.players.size,
         world: {
-          r: ARENA_RADIUS,
-          zones: room.zones.map(z => [round(z.x), round(z.y)]),
-          heals: room.heals.map(h => [round(h.x), round(h.y), round(h.timer, 2)])
+          zones: room.zones.map(z => [z.id, round(z.x), round(z.y)]),
+          heals: room.heals.map(h => [h.id, round(h.x), round(h.y), round(h.timer, 2)])
         },
         p: [...room.players.values()].map(stateOf)
       });
@@ -444,6 +518,15 @@ wss.on('connection', ws => {
 
     const p = ws.player;
     if (!p) return;
+
+    // Возрождение по кнопке «Играть снова» из меню поражения.
+    if (msg.t === 'respawn') {
+      if (p.dead) {
+        respawn(p.room, p);
+        broadcastState(p.room);
+      }
+      return;
+    }
 
     if (msg.t === 'input') {
       let mx = Number(msg.mx);

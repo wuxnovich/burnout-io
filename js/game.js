@@ -44,10 +44,10 @@ const EXTRA_SPAWN_RADIUS = 2600;
 
 const MINIMAP_SIZE = 180;
 const MINIMAP_RANGE = 2200;
-const MINIMAP_EVERY = MOBILE ? 3 : 2; // как часто перерисовывать мини-карту (в кадрах)
+const MINIMAP_EVERY = MOBILE ? 4 : 2; // как часто перерисовывать мини-карту (в кадрах)
 
 // Лимит частиц: на телефоне их меньше, чтобы не терять кадры.
-const MAX_PARTICLES = MOBILE ? 220 : 420;
+const MAX_PARTICLES = MOBILE ? 160 : 420;
 
 const PLAYER_COLORS = [
   '#00e5ff', '#ff2e63', '#ffd600', '#a855f7',
@@ -1227,6 +1227,10 @@ const minimapCtx = minimapCanvas.getContext('2d');
 let W = window.innerWidth;
 let H = window.innerHeight;
 let DPR = 1;
+// Итоговый масштаб канваса: DPR * qualityScale. qualityScale снижается сам,
+// если телефон не успевает рисовать кадры.
+let PIXEL_RATIO = 1;
+let qualityScale = 1;
 
 function viewportSize() {
   // visualViewport точнее: он не учитывает панели браузера и рамки Яндекс Игр.
@@ -1238,16 +1242,18 @@ function viewportSize() {
 
 function resize() {
   // На телефонах много пикселей не помогают, а нагружают видеокарту сильнее всего.
-  const maxDpr = IS_TOUCH ? 1.5 : 2;
+  // В Android-приложении (WebView) рисуем в 1x — это в 2 с лишним раза меньше точек.
+  const maxDpr = IS_TOUCH ? (inAndroidApp() ? 1 : 1.25) : 2;
   DPR = Math.min(window.devicePixelRatio || 1, maxDpr);
   const vp = viewportSize();
   W = vp.w;
   H = vp.h;
-  canvas.width = Math.round(W * DPR);
-  canvas.height = Math.round(H * DPR);
+  PIXEL_RATIO = DPR * qualityScale;
+  canvas.width = Math.round(W * PIXEL_RATIO);
+  canvas.height = Math.round(H * PIXEL_RATIO);
   canvas.style.width = W + 'px';
   canvas.style.height = H + 'px';
-  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.setTransform(PIXEL_RATIO, 0, 0, PIXEL_RATIO, 0, 0);
 
   minimapCanvas.width = Math.round(MINIMAP_SIZE * DPR);
   minimapCanvas.height = Math.round(MINIMAP_SIZE * DPR);
@@ -2530,7 +2536,7 @@ function spawnTrailParticles(p) {
   if (!style) return;
   if (particles.length > MAX_PARTICLES) return;
   // На телефоне шлейфы ботов реже: частиц и так много.
-  if (!p.isPlayer && MOBILE && particles.length > 130) return;
+  if (!p.isPlayer && MOBILE && particles.length > 80) return;
   const count = p.isPlayer ? 2 : 1;
   // Частицы появляются за фишкой, а не в её центре.
   const speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy) || 1;
@@ -3472,6 +3478,20 @@ function restartGame() {
 }
 
 function onRestartFromResult() {
+  // В мультиплеере «Играть снова» — возрождение в той же комнате.
+  if (window.Multiplayer && Multiplayer.active) {
+    if (!Multiplayer.respawn()) return;
+    document.getElementById('resultModal').classList.remove('show');
+    gameEnded = false;
+    running = true;
+    paused = false;
+    Platform.gameplayStart();
+    lastTime = performance.now();
+    perfLast = 0;
+    startLoop();
+    syncBackGuard();
+    return;
+  }
   restartGame();
 }
 
@@ -3946,6 +3966,55 @@ function endGame(killer) {
   syncBackGuard();
 }
 
+// ===== Смерть в мультиплеере =====
+// Показываем то же меню поражения, что и в игре с ботами.
+// «Играть снова» — возрождение в комнате, «Выйти в главное меню» — выход.
+function showMpDeath(killer, cause) {
+  if (gameEnded) return;
+  gameEnded = true;
+  running = false;
+  paused = false;
+  document.getElementById('pauseModal').classList.remove('show');
+  document.getElementById('settingsModal').classList.remove('show');
+  document.getElementById('rulesModal').classList.remove('show');
+  Platform.gameplayStop();
+
+  const survival = (performance.now() - gameStartTime) / 1000;
+  const modal = document.getElementById('resultModal');
+  const title = document.getElementById('modalTitle');
+  const subtitle = document.getElementById('modalSubtitle');
+  const statsGrid = document.getElementById('statsGrid');
+
+  title.textContent = t('resultTitle');
+  title.className = 'modal-title lose';
+  if (cause === 'burnout') {
+    subtitle.textContent = t('resultBurnout');
+  } else {
+    subtitle.textContent = t('resultKilled', {
+      name: killer && killer.name ? killer.name : t('resultOpponent')
+    });
+  }
+
+  const aliveCount = players.filter(p => !p.dead).length;
+  const stats = [
+    { label: t('statPlace'), value: `${aliveCount + 1}`, cls: '' },
+    { label: t('statTime'), value: fmtTime(survival), cls: '' },
+    { label: t('statDamage'), value: Math.round(player.damageDealt || 0), cls: 'good' },
+    { label: t('statKills'), value: player.kills, cls: 'good' }
+  ];
+  statsGrid.innerHTML = stats.map(s => `
+    <div class="stat-item">
+      <span class="stat-label">${s.label}</span>
+      <span class="stat-value ${s.cls}">${s.value}</span>
+    </div>
+  `).join('');
+
+  const reviveBtn = document.getElementById('btnRevive');
+  if (reviveBtn) reviveBtn.style.display = 'none';
+  modal.classList.add('show');
+  syncBackGuard();
+}
+
 // ===== Бой =====
 let collisionEffectCooldown = 0;
 
@@ -4051,7 +4120,7 @@ function cameraZoom() {
 const aliveBuffer = [];
 
 function render() {
-  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.setTransform(PIXEL_RATIO, 0, 0, PIXEL_RATIO, 0, 0);
   ctx.fillStyle = '#0a0a12';
   ctx.fillRect(0, 0, W, H);
 
@@ -4065,15 +4134,6 @@ function render() {
   ctx.translate(-camX, -camY);
 
   if (settings.grid) drawGrid(camX, camY, zoom);
-
-  // В мультиплеере арена конечная: показываем её границу.
-  if (window.Multiplayer && Multiplayer.active) {
-    ctx.beginPath();
-    ctx.arc(0, 0, Multiplayer.arenaRadius, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(247, 183, 49, 0.3)';
-    ctx.lineWidth = 8;
-    ctx.stroke();
-  }
 
   // Видимая область в мировых координатах: всё за её краем не рисуем.
   const halfW = W / 2 / zoom;
@@ -4319,7 +4379,7 @@ function updateHUD(dt) {
 
   lbTimer -= dt;
   if (lbTimer <= 0) {
-    lbTimer = 0.3;
+    lbTimer = MOBILE ? 0.5 : 0.3;
     updateLeaderboard();
   }
 }
@@ -4329,8 +4389,36 @@ let lastTime = 0;
 let rafId = 0;
 let frameCounter = 0;
 
+// Адаптивное разрешение: если телефон не тянет, снижаем масштаб канваса.
+// Обратно не повышаем, чтобы картинка не мигала.
+let perfLast = 0;
+let perfAcc = 0;
+let perfFrames = 0;
+let qualityCooldown = 0;
+
+function updateQuality(time) {
+  if (!perfLast) { perfLast = time; return; }
+  const raw = (time - perfLast) / 1000;
+  perfLast = time;
+  if (raw >= 0.25) { perfAcc = 0; perfFrames = 0; return; }
+  perfAcc += raw;
+  perfFrames++;
+  if (perfAcc < 1.2) return;
+  const fps = perfFrames / perfAcc;
+  qualityCooldown -= perfAcc;
+  perfAcc = 0;
+  perfFrames = 0;
+  if (qualityCooldown > 0) return;
+  if (fps < 44 && qualityScale > 0.6) {
+    qualityScale = Math.max(0.6, qualityScale * 0.85);
+    qualityCooldown = 2;
+    resize();
+  }
+}
+
 function startLoop() {
   if (rafId) cancelAnimationFrame(rafId);
+  perfLast = 0;
   lastTime = performance.now();
   rafId = requestAnimationFrame(loop);
 }
@@ -4338,6 +4426,8 @@ function startLoop() {
 function loop(time) {
   rafId = requestAnimationFrame(loop);
   if (!running || paused || !player) return;
+
+  updateQuality(time);
 
   const dt = Math.min((time - lastTime) / 1000, 0.05);
   lastTime = time;

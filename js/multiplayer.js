@@ -20,7 +20,6 @@
   ];
   const REGION_STORAGE_KEY = 'burnout_mp_region';
   const INPUT_INTERVAL = 40; // мс, 25 пакетов в секунду
-  const ARENA_RADIUS = 3600;
 
   const S = {
     ws: null,
@@ -37,8 +36,6 @@
     lastHitSoundAt: 0,
     lastRemoteDashSoundAt: 0,
     lastSelf: false,
-    respawnEndAt: 0,
-    respawnShown: false,
     wakeTimer: 0,
     connectTimer: 0,
     onlineShown: -1,
@@ -122,27 +119,6 @@
     el.classList.add('show');
   }
 
-  function updateRespawnText() {
-    if (!S.respawnShown) return;
-    const sec = Math.max(0, Math.ceil((S.respawnEndAt - performance.now()) / 1000));
-    const el = $('mpRespawnSec');
-    if (el) el.textContent = String(sec);
-  }
-
-  function showRespawn(sec) {
-    S.respawnShown = true;
-    S.respawnEndAt = performance.now() + Math.max(0, sec) * 1000;
-    const el = $('mpRespawn');
-    if (el) el.classList.add('show');
-    updateRespawnText();
-  }
-
-  function hideRespawn() {
-    S.respawnShown = false;
-    const el = $('mpRespawn');
-    if (el) el.classList.remove('show');
-  }
-
   // ===== Подключение =====
   function start(opts) {
     disconnect();
@@ -170,7 +146,6 @@
     player.dash = opts.dash;
 
     setBadge(0);
-    hideRespawn();
     showStatus('connecting');
     connect();
   }
@@ -216,9 +191,12 @@
         onWelcome(msg);
       } else if (msg.t === 'state') {
         applyState(msg.p);
+      } else if (msg.t === 'world') {
+        applyWorld(msg);
       } else if (msg.t === 'heal') {
-        const h = heals[msg.i];
-        if (h) h.timer = HEAL_RESPAWN_TIME;
+        for (const h of heals) {
+          if (h.id === msg.id) { h.timer = HEAL_RESPAWN_TIME; break; }
+        }
       } else if (msg.t === 'death') {
         onDeath(msg);
       } else if (msg.t === 'error') {
@@ -243,7 +221,6 @@
       clearTimeout(S.connectTimer);
       const wasActive = S.active;
       S.active = false;
-      hideRespawn();
       setBadge(0);
       if (wasActive) {
         running = false;
@@ -251,12 +228,40 @@
         paused = false;
         const pause = $('pauseModal');
         if (pause) pause.classList.remove('show');
+        const result = $('resultModal');
+        if (result) result.classList.remove('show');
         Platform.gameplayStop();
         showStatus('lost');
       } else if (S.statusMode !== 'error' && S.statusMode !== 'roomfull') {
         showStatus('error');
       }
     };
+  }
+
+  // Добавление и удаление чанков мира (зоны и аптечки) по ходу игры.
+  function applyWorld(msg) {
+    if (Array.isArray(msg.d) && msg.d.length) {
+      const del = new Set(msg.d);
+      zones = zones.filter(z => !del.has(z.id));
+      heals = heals.filter(h => !del.has(h.id));
+    }
+    if (Array.isArray(msg.z)) {
+      for (const z of msg.z) {
+        const zone = new CoolZone(z[1], z[2]);
+        zone.id = z[0];
+        zones.push(zone);
+      }
+    }
+    if (Array.isArray(msg.h)) {
+      for (const h of msg.h) {
+        const orb = new HealOrb(h[1], h[2]);
+        orb.id = h[0];
+        orb.pickupX = h[1];
+        orb.pickupY = h[2];
+        orb.timer = h[3] || 0;
+        heals.push(orb);
+      }
+    }
   }
 
   function disconnect() {
@@ -274,13 +279,19 @@
       try { ws.close(1000); } catch (e) {}
     }
     hideStatus();
-    hideRespawn();
     setBadge(0);
   }
 
   function retry() {
     if (!S.opts) return;
     start(S.opts);
+  }
+
+  // Возрождение из меню поражения: просим сервер, он переносит фишку в безопасное место.
+  function respawn() {
+    if (!S.active || !player || !player.dead) return false;
+    send({ t: 'respawn' });
+    return true;
   }
 
   function sendNeutralInput() {
@@ -304,13 +315,19 @@
     S.room = msg.room || 1;
     S.rooms = msg.rooms || 1;
 
+    // Мир бесконечный: сервер присылает зоны и аптечки чанками [id, x, y(, таймер)].
     const w = msg.world || {};
-    zones = (w.zones || []).map(z => new CoolZone(z[0], z[1]));
+    zones = (w.zones || []).map(z => {
+      const zone = new CoolZone(z[1], z[2]);
+      zone.id = z[0];
+      return zone;
+    });
     heals = (w.heals || []).map(h => {
-      const orb = new HealOrb(h[0], h[1]);
-      orb.pickupX = h[0];
-      orb.pickupY = h[1];
-      orb.timer = h[2] || 0;
+      const orb = new HealOrb(h[1], h[2]);
+      orb.id = h[0];
+      orb.pickupX = h[1];
+      orb.pickupY = h[2];
+      orb.timer = h[3] || 0;
       return orb;
     });
 
@@ -340,7 +357,6 @@
     lastTime = performance.now();
 
     hideStatus();
-    hideRespawn();
     const icon = $('ingameSettingsIcon');
     if (icon) icon.style.display = 'flex';
     const menu = $('mainMenu');
@@ -430,13 +446,7 @@
       }
       player.hp = 0;
       player.kills = s.k;
-      S.respawnEndAt = performance.now() + Math.max(0, s.rt) * 1000;
-      if (!S.respawnShown) {
-        S.respawnShown = true;
-        const el = $('mpRespawn');
-        if (el) el.classList.add('show');
-      }
-      updateRespawnText();
+      if (typeof s.dmg === 'number') player.damageDealt = s.dmg;
       return;
     }
 
@@ -455,7 +465,6 @@
       player.tiltY = 0;
       player.dashTimer = 0;
       player.dashCooldown = s.dc;
-      hideRespawn();
     } else if (instant || !S.lastSelf) {
       player.x = s.x;
       player.y = s.y;
@@ -492,6 +501,7 @@
     if (s.iv > player.invuln) player.invuln = s.iv;
     player.dashCooldown = Math.max(player.dashCooldown, s.dc);
     player.kills = s.k;
+    if (typeof s.dmg === 'number') player.damageDealt = s.dmg;
   }
 
   function onDeath(msg) {
@@ -516,7 +526,10 @@
         player.vy = 0;
         player.deathCause = msg.cause === 'burnout' ? 'burnout' : 'combat';
       }
-      showRespawn(3);
+      // Вместо таймера респавна показываем то же меню поражения, что и с ботами.
+      if (typeof window.showMpDeath === 'function') {
+        window.showMpDeath(killer, msg.cause);
+      }
     }
 
     const vol = isSelf ? 1 : spatialVolume(v.x, v.y);
@@ -578,7 +591,6 @@
     frameCounter++;
     if (frameCounter % MINIMAP_EVERY === 0) renderMinimap();
     updateHUD(dt);
-    if (player.dead) updateRespawnText();
   }
 
   function onLanguageChanged() {
@@ -598,6 +610,7 @@
     start,
     disconnect,
     retry,
+    respawn,
     frame,
     sendNeutralInput,
     onLanguageChanged,
@@ -606,7 +619,6 @@
     get active() { return S.active; },
     get id() { return S.id; },
     get region() { return S.region; },
-    get room() { return S.room; },
-    get arenaRadius() { return ARENA_RADIUS; }
+    get room() { return S.room; }
   };
 })();
