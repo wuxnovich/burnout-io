@@ -7,7 +7,7 @@ const IS_TOUCH = (window.matchMedia && window.matchMedia('(pointer: coarse)').ma
 
 const MOBILE = IS_TOUCH || window.innerWidth < 900;
 
-const BOT_COUNT = MOBILE ? 8 : 20;
+const BOT_COUNT = MOBILE ? 5 : 20;
 const MAX_HP = 100;
 const BURNOUT_TEMP = 100;
 const COOL_RATE = 8;
@@ -47,7 +47,7 @@ const MINIMAP_RANGE = 2200;
 const MINIMAP_EVERY = MOBILE ? 8 : 2; // как часто перерисовывать мини-карту (в кадрах)
 
 // Лимит частиц: на телефоне их меньше, чтобы не терять кадры.
-const MAX_PARTICLES = MOBILE ? 120 : 420;
+const MAX_PARTICLES = MOBILE ? 40 : 420;
 
 const PLAYER_COLORS = [
   '#00e5ff', '#ff2e63', '#ffd600', '#a855f7',
@@ -165,7 +165,7 @@ const DEFAULT_SETTINGS = {
   collisions: true,
   deaths: true,
   dmgNumbers: true,
-  grid: true,
+  grid: IS_TOUCH ? false : true,
   bob: true,
   color: PLAYER_COLORS[0],
   head: 'none',
@@ -1230,7 +1230,7 @@ let DPR = 1;
 // Итоговый масштаб канваса: DPR * qualityScale. qualityScale снижается сам,
 // если телефон не успевает рисовать кадры.
 let PIXEL_RATIO = 1;
-let qualityScale = 1;
+const qualityScale = 1;
 
 function viewportSize() {
   // visualViewport точнее: он не учитывает панели браузера и рамки Яндекс Игр.
@@ -4148,9 +4148,13 @@ function render() {
   const top = camY - halfH;
   const bottom = camY + halfH;
 
-  for (const z of zones) {
-    if (z.x + z.r < left || z.x - z.r > right || z.y + z.r < top || z.y - z.r > bottom) continue;
-    z.draw();
+  // На телефоне зоны не рисуем: охлаждение работает, но без тяжёлого drawImage
+  // большого спрайта с альфой в каждом кадре.
+  if (!MOBILE) {
+    for (const z of zones) {
+      if (z.x + z.r < left || z.x - z.r > right || z.y + z.r < top || z.y - z.r > bottom) continue;
+      z.draw();
+    }
   }
   for (const h of heals) {
     if (h.x + 30 < left || h.x - 30 > right || h.y + 30 < top || h.y - 30 > bottom) continue;
@@ -4398,29 +4402,6 @@ let frameCounter = 0;
 // Обратно не повышаем, чтобы картинка не мигала.
 let perfLast = 0;
 let perfAcc = 0;
-let perfFrames = 0;
-let qualityCooldown = 0;
-
-function updateQuality(time) {
-  if (!perfLast) { perfLast = time; return; }
-  const raw = (time - perfLast) / 1000;
-  perfLast = time;
-  if (raw >= 0.25) { perfAcc = 0; perfFrames = 0; return; }
-  perfAcc += raw;
-  perfFrames++;
-  if (perfAcc < 1.2) return;
-  const fps = perfFrames / perfAcc;
-  qualityCooldown -= perfAcc;
-  perfAcc = 0;
-  perfFrames = 0;
-  if (qualityCooldown > 0) return;
-  if (fps < 40 && qualityScale > 0.75) {
-    qualityScale = Math.max(0.75, qualityScale * 0.85);
-    qualityCooldown = 3;
-    resize();
-  }
-}
-
 function startLoop() {
   if (rafId) cancelAnimationFrame(rafId);
   perfLast = 0;
@@ -4431,8 +4412,6 @@ function startLoop() {
 function loop(time) {
   rafId = requestAnimationFrame(loop);
   if (!running || paused || !player) return;
-
-  updateQuality(time);
 
   const dt = Math.min((time - lastTime) / 1000, 0.05);
   lastTime = time;
@@ -4461,7 +4440,7 @@ function loop(time) {
   render();
   // Мини-карте хватает 30 обновлений в секунду (на телефоне — 20).
   frameCounter++;
-  if (frameCounter % MINIMAP_EVERY === 0) renderMinimap();
+  if (!MOBILE && frameCounter % MINIMAP_EVERY === 0) renderMinimap();
   updateHUD(dt);
 }
 
