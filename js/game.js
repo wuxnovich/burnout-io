@@ -1243,7 +1243,7 @@ function viewportSize() {
 function resize() {
   // На телефонах много пикселей не помогают, а нагружают видеокарту сильнее всего.
   // В Android-приложении (WebView) рисуем в 1x — это в 2 с лишним раза меньше точек.
-  const maxDpr = IS_TOUCH ? (inAndroidApp() ? 1 : 1.25) : 2;
+  const maxDpr = IS_TOUCH ? (inAndroidApp() ? 1.5 : 1.25) : 2;
   DPR = Math.min(window.devicePixelRatio || 1, maxDpr);
   const vp = viewportSize();
   W = vp.w;
@@ -4409,9 +4409,9 @@ function updateQuality(time) {
   perfAcc = 0;
   perfFrames = 0;
   if (qualityCooldown > 0) return;
-  if (fps < 44 && qualityScale > 0.6) {
-    qualityScale = Math.max(0.6, qualityScale * 0.85);
-    qualityCooldown = 2;
+  if (fps < 35 && qualityScale > 0.8) {
+    qualityScale = Math.max(0.8, qualityScale * 0.9);
+    qualityCooldown = 3;
     resize();
   }
 }
