@@ -199,6 +199,23 @@ function hexToRgbStr(hex) {
   return `${parseInt(hex.slice(1, 3), 16)}, ${parseInt(hex.slice(3, 5), 16)}, ${parseInt(hex.slice(5, 7), 16)}`;
 }
 
+// Цвет с прозрачностью в виде строки. Строка кэшируется: в кадре сотни
+// частиц, и создавать «rgba(...)» заново для каждой — лишняя работа.
+const rgbaCache = new Map();
+function rgbaCached(rgb, alpha) {
+  const a = Math.max(0, Math.min(1, alpha));
+  const bucket = Math.round(a * 20);
+  if (bucket <= 0) return `rgba(${rgb}, 0)`;
+  const key = rgb + '|' + bucket;
+  let s = rgbaCache.get(key);
+  if (!s) {
+    s = `rgba(${rgb}, ${(bucket / 20).toFixed(2)})`;
+    if (rgbaCache.size > 600) rgbaCache.clear();
+    rgbaCache.set(key, s);
+  }
+  return s;
+}
+
 function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, c => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -327,26 +344,24 @@ function t(key, vars) {
   return window.I18N ? I18N.t(key, vars) : key;
 }
 
-function loadSettings() {
+// Применяет объект настроек (из localStorage или из облака Яндекс Игр)
+// и проверяет, что все значения допустимы.
+function normalizeSettings(parsed) {
   let parsedLegacyAccessory = null;
-  try {
-    const raw = localStorage.getItem('burnout_settings');
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      settings = { ...DEFAULT_SETTINGS, ...parsed };
-      parsedLegacyAccessory = parsed.accessory || null;
-      if (IS_TOUCH && ['mouse', 'keyboard', 'touch'].indexOf(parsed.controls) !== -1) {
-        settings.controls = 'joystick';
-      }
-      if (parsed.sound === false) {
-        settings.volClick = 0;
-        settings.volDash = 0;
-        settings.volCollision = 0;
-        settings.volKill = 0;
-        settings.volBurnout = 0;
-      }
+  if (parsed && typeof parsed === 'object') {
+    settings = { ...DEFAULT_SETTINGS, ...parsed };
+    parsedLegacyAccessory = parsed.accessory || null;
+    if (IS_TOUCH && ['mouse', 'keyboard', 'touch'].indexOf(parsed.controls) !== -1) {
+      settings.controls = 'joystick';
     }
-  } catch (e) {
+    if (parsed.sound === false) {
+      settings.volClick = 0;
+      settings.volDash = 0;
+      settings.volCollision = 0;
+      settings.volKill = 0;
+      settings.volBurnout = 0;
+    }
+  } else {
     settings = { ...DEFAULT_SETTINGS };
   }
   normalizeControls();
@@ -367,10 +382,61 @@ function loadSettings() {
   if (DASHES.indexOf(settings.dash) === -1) settings.dash = 'none';
 }
 
-function saveSettings() {
+function readStoredSettings() {
   try {
-    localStorage.setItem('burnout_settings', JSON.stringify(settings));
+    const raw = localStorage.getItem('burnout_settings');
+    if (raw) return JSON.parse(raw);
   } catch (e) {}
+  // Запасной вариант — cookie: localStorage может быть запрещён в рамке игры.
+  try {
+    const m = document.cookie.match(/(?:^|; )burnout_settings=([^;]*)/);
+    if (m) return JSON.parse(decodeURIComponent(m[1]));
+  } catch (e) {}
+  return null;
+}
+
+function loadSettings() {
+  normalizeSettings(readStoredSettings());
+}
+
+function writeStoredSettings() {
+  const json = JSON.stringify(settings);
+  let saved = false;
+  try {
+    localStorage.setItem('burnout_settings', json);
+    saved = true;
+  } catch (e) {}
+  if (!saved) {
+    try {
+      document.cookie = 'burnout_settings=' + encodeURIComponent(json) +
+        '; max-age=31536000; path=/; SameSite=Lax';
+    } catch (e) {}
+  }
+}
+
+function saveSettings() {
+  settings.updatedAt = Date.now();
+  writeStoredSettings();
+  // Запасное хранилище: данные игрока в Яндекс Играх. Нужно, если браузер
+  // запрещает localStorage внутри рамки игры или очищает его.
+  if (window.YandexSDK && typeof YandexSDK.savePlayerData === 'function') {
+    YandexSDK.savePlayerData({ settings });
+  }
+}
+
+// Настройки из облака Яндекс Игр: берём их, если локальных нет или они старше.
+function applyCloudSettings(cloud) {
+  if (!cloud || typeof cloud !== 'object') return;
+  const local = readStoredSettings();
+  const cloudAt = Number(cloud.updatedAt) || 0;
+  const localAt = local ? (Number(local.updatedAt) || 0) : -1;
+  if (local && cloudAt <= localAt) return;
+  normalizeSettings(cloud);
+  writeStoredSettings();
+  initLangSelect();
+  initControlSelect();
+  if (window.I18N) I18N.setLang(settings.lang);
+  applySettingsToUI();
 }
 
 function updateSliderUI(id, value) {
@@ -430,6 +496,8 @@ function switchCosTab(tab) {
   document.querySelectorAll('.cos-tab').forEach(el => {
     el.classList.toggle('selected', el.dataset.tab === active);
   });
+  cosUpdatePreviewName();
+  cosPreviewPulse();
 }
 
 function toggleSetting(el, key) {
@@ -498,8 +566,7 @@ const COS_KINDS = {
   trail: { items: TRAILS, labels: TRAIL_LABEL_KEYS, cls: 'trail-btn' },
   dash: { items: DASHES, labels: DASH_LABEL_KEYS, cls: 'dash-btn' }
 };
-const COS_CAROUSELS = {};
-let cosDrag = null;
+const COS_PICKERS = {};
 let lastCosSoundAt = 0;
 
 function cosPlaySound() {
@@ -516,265 +583,341 @@ function setCosmeticValue(kind, item) {
   cosPlaySound();
 }
 
-function buildCosCarousel(kind) {
+function cosItemText(kind, item) {
+  const conf = COS_KINDS[kind];
+  return t(conf.labels[item]);
+}
+
+function cosUpdatePreviewName() {
+  const el = document.getElementById('cosPreviewName');
+  if (!el) return;
+  const conf = COS_KINDS[currentCosTab];
+  if (!conf) return;
+  el.textContent = cosItemText(currentCosTab, settings[currentCosTab]);
+}
+
+function syncCosPicker(kind) {
+  const picker = COS_PICKERS[kind];
+  if (!picker) return;
+  const cur = settings[kind];
+  picker.conf.items.forEach(item => {
+    const btn = picker.buttons[item];
+    if (btn) btn.classList.toggle('selected', item === cur);
+  });
+}
+
+function buildCosPicker(kind) {
   const conf = COS_KINDS[kind];
   const holder = document.getElementById(kind + 'Picker');
   if (!holder || !conf) return null;
-
-  // Снимаем прошлую сборку: старые слушатели и анимация не должны жить.
-  if (holder._cosCleanup) holder._cosCleanup();
   holder.innerHTML = '';
-  const n = conf.items.length;
-  const state = {
-    kind,
-    holder,
-    n,
-    pos: Math.max(0, conf.items.indexOf(settings[kind])),
-    target: 0,
-    selected: -1,
-    raf: 0,
-    items: [],
-    dragging: false,
-    moved: false,
-    suppressClick: 0,
-    dragStartY: 0,
-    dragStartPos: 0,
-    dragLastY: 0,
-    dragLastT: 0,
-    dragVel: 0,
-    wheelAcc: 0,
-    wheelAt: 0,
-    stepPx: 46,
-    radius: 90,
-    angle: Math.PI / 6
-  };
-  state.target = state.pos;
-
-  const up = document.createElement('button');
-  up.type = 'button';
-  up.className = 'cos-step cos-step-up';
-  up.setAttribute('aria-label', t('cosPrev'));
-  up.textContent = '▲';
-  up.addEventListener('click', () => state.step(-1));
-
-  const down = document.createElement('button');
-  down.type = 'button';
-  down.className = 'cos-step cos-step-down';
-  down.setAttribute('aria-label', t('cosNext'));
-  down.textContent = '▼';
-  down.addEventListener('click', () => state.step(1));
-
-  const drum = document.createElement('div');
-  drum.className = 'cos-drum';
-
-  const count = document.createElement('div');
-  count.className = 'cos-count';
-
-  holder.appendChild(up);
-  holder.appendChild(down);
-  holder.appendChild(count);
-  holder.appendChild(drum);
-
-  state.nearest = function () {
-    return ((Math.round(state.pos) % n) + n) % n;
-  };
-
-  state.deltaOf = function (i) {
-    let d = i - state.pos;
-    d = ((d % n) + n) % n;
-    if (d > n / 2) d -= n;
-    return d;
-  };
-
-  // Размеры читаем один раз при сборке и при смене размера окна,
-  // а не на каждом кадре анимации.
-  state.readMetrics = function () {
-    const style = getComputedStyle(holder);
-    state.radius = parseFloat(style.getPropertyValue('--cos-radius')) || 90;
-    state.angle = (parseFloat(style.getPropertyValue('--cos-angle')) || 30) * Math.PI / 180;
-    state.stepPx = parseFloat(style.getPropertyValue('--cos-drag-step')) || 46;
-  };
-
-  state.layout = function () {
-    const radius = state.radius;
-    const angleStep = state.angle;
-    for (let i = 0; i < state.items.length; i++) {
-      const el = state.items[i];
-      const d = state.deltaOf(i);
-      const ad = Math.abs(d);
-      if (ad > 1.98) {
-        if (!el._cosHidden) {
-          el.style.visibility = 'hidden';
-          el.style.pointerEvents = 'none';
-          el._cosHidden = true;
-        }
-        continue;
-      }
-      if (el._cosHidden) {
-        el.style.visibility = 'visible';
-        el.style.pointerEvents = '';
-        el._cosHidden = false;
-      }
-      const a = d * angleStep;
-      const y = Math.sin(a) * radius;
-      const z = (Math.cos(a) - 1) * radius;
-      const scale = 1.08 - Math.min(ad, 2) * 0.1;
-      const opacity = ad <= 0.5 ? 1 : Math.max(0.2, 1 - (ad - 0.5) * 0.42);
-      el.style.opacity = opacity.toFixed(2);
-      el.style.zIndex = String(100 - Math.round(ad * 10));
-      el.style.transform = 'translate(-50%,-50%) translateY(' + y.toFixed(1) + 'px) translateZ(' +
-        z.toFixed(1) + 'px) rotateX(' + (-a).toFixed(3) + 'rad) scale(' + scale.toFixed(3) + ')';
-    }
-  };
-
-  state.applySelection = function (force) {
-    state.layout();
-    const idx = state.nearest();
-    if (!force && idx === state.selected) return;
-    const prev = state.selected;
-    state.selected = idx;
-    count.textContent = (idx + 1) + ' / ' + n;
-    if (prev >= 0 && state.items[prev]) state.items[prev].classList.remove('selected');
-    if (state.items[idx]) state.items[idx].classList.add('selected');
-    setCosmeticValue(kind, conf.items[idx]);
-  };
-
-  state.tick = function () {
-    state.raf = 0;
-    if (state.dragging) return;
-    const diff = state.target - state.pos;
-    if (Math.abs(diff) < 0.003) {
-      state.pos = state.target;
-      state.applySelection();
-      return;
-    }
-    state.pos += diff * 0.3;
-    state.applySelection();
-    state.raf = requestAnimationFrame(state.tick);
-  };
-
-  state.animate = function () {
-    if (!state.raf) state.raf = requestAnimationFrame(state.tick);
-  };
-
-  state.goTo = function (index) {
-    let delta = index - state.target;
-    delta = ((delta % n) + n) % n;
-    if (delta > n / 2) delta -= n;
-    state.target += delta;
-    state.animate();
-  };
-
-  state.step = function (dir) {
-    state.target = Math.round(state.target) + dir;
-    state.animate();
-  };
-
-  conf.items.forEach((item, idx) => {
+  const buttons = {};
+  COS_PICKERS[kind] = { kind, conf, holder, buttons };
+  conf.items.forEach(item => {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'cos-item ' + conf.cls;
     btn.dataset[kind] = item;
     btn.innerHTML = cosItemHTML(item, t(conf.labels[item]));
     btn.addEventListener('click', () => {
-      if (performance.now() < state.suppressClick) return;
-      if (idx === state.nearest()) {
+      if (settings[kind] === item) {
         cosPlaySound();
         return;
       }
-      state.goTo(idx);
+      settings[kind] = item;
+      saveSettings();
+      cosPlaySound();
+      syncCosPicker(kind);
+      cosUpdatePreviewName();
+      cosPreviewPulse();
     });
-    drum.appendChild(btn);
-    state.items.push(btn);
+    holder.appendChild(btn);
+    buttons[item] = btn;
   });
-
-  const ac = new AbortController();
-
-  holder.addEventListener('wheel', e => {
-    e.preventDefault();
-    const now = performance.now();
-    if (now - state.wheelAt > 240) state.wheelAcc = 0;
-    state.wheelAcc += e.deltaY;
-    if (Math.abs(state.wheelAcc) < 16) return;
-    if (now - state.wheelAt < 45) return;
-    state.wheelAt = now;
-    const dir = state.wheelAcc > 0 ? 1 : -1;
-    state.wheelAcc = 0;
-    state.step(dir);
-  }, { passive: false, signal: ac.signal });
-
-  holder.addEventListener('pointerdown', e => {
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
-    if (state.raf) { cancelAnimationFrame(state.raf); state.raf = 0; }
-    state.dragging = true;
-    state.moved = false;
-    state.target = state.pos;
-    state.dragStartY = e.clientY;
-    state.dragStartPos = state.pos;
-    state.dragLastY = e.clientY;
-    state.dragLastT = performance.now();
-    state.dragVel = 0;
-    cosDrag = { state, id: e.pointerId };
-  }, { signal: ac.signal });
-
-  holder._cosCleanup = function () {
-    ac.abort();
-    if (state.raf) { cancelAnimationFrame(state.raf); state.raf = 0; }
-    if (cosDrag && cosDrag.state === state) cosDrag = null;
-  };
-
-  state.readMetrics();
-  state.applySelection(true);
-  return state;
+  syncCosPicker(kind);
+  return COS_PICKERS[kind];
 }
 
-window.addEventListener('pointermove', e => {
-  if (!cosDrag || cosDrag.id !== e.pointerId) return;
-  const st = cosDrag.state;
-  if (!st.dragging) return;
-  const dy = e.clientY - st.dragStartY;
-  if (Math.abs(dy) > 6) st.moved = true;
-  const px = st.stepPx || 46;
-  st.pos = st.dragStartPos - dy / px;
-  const now = performance.now();
-  const dtm = now - st.dragLastT;
-  if (dtm > 0) st.dragVel = (st.dragLastY - e.clientY) / dtm / px;
-  st.dragLastY = e.clientY;
-  st.dragLastT = now;
-  st.applySelection();
-});
-
-function endCosDrag(e) {
-  if (!cosDrag || cosDrag.id !== e.pointerId) return;
-  const st = cosDrag.state;
-  cosDrag = null;
-  if (!st.dragging) return;
-  st.dragging = false;
-  if (st.moved) st.suppressClick = performance.now() + 120;
-  const glide = Math.max(-2.5, Math.min(2.5, st.dragVel * 110));
-  st.target = Math.round(st.pos + glide);
-  st.animate();
+function cosStep(dir) {
+  const kind = currentCosTab;
+  const conf = COS_KINDS[kind];
+  if (!conf) return;
+  const items = conf.items;
+  let idx = items.indexOf(settings[kind]);
+  if (idx < 0) idx = 0;
+  idx = (idx + dir + items.length) % items.length;
+  const item = items[idx];
+  if (settings[kind] === item) return;
+  settings[kind] = item;
+  saveSettings();
+  cosPlaySound();
+  syncCosPicker(kind);
+  cosUpdatePreviewName();
+  cosPreviewPulse();
 }
-window.addEventListener('pointerup', endCosDrag);
-window.addEventListener('pointercancel', endCosDrag);
 
-window.addEventListener('resize', () => {
-  COS_TABS.forEach(kind => {
-    const st = COS_CAROUSELS[kind];
-    if (st) { st.readMetrics(); st.layout(); }
+// ===== Живое превью косметики =====
+// Небольшой холст в окне косметики: фишка игрока в выбранном цвете
+// показывает аксессуар, шлейф или вспышку рывка в движении.
+const COS_PREV_MAX_PARTICLES = 120;
+const cosPreview = {
+  canvas: null,
+  c: null,
+  w: 0,
+  h: 0,
+  dpr: 1,
+  bg: null,
+  raf: 0,
+  last: 0,
+  t: 0,
+  running: false,
+  particles: [],
+  dashAt: 0.6,
+  dashDir: 1,
+  pulse: 0
+};
+
+function cosPreviewPulse() { cosPreview.pulse = 1; }
+
+function cosPreviewResize() {
+  const cv = cosPreview.canvas;
+  if (!cv) return false;
+  const rect = cv.getBoundingClientRect();
+  const w = Math.round(rect.width);
+  const h = Math.round(rect.height);
+  if (w < 8 || h < 8) return false;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  if (w === cosPreview.w && h === cosPreview.h && dpr === cosPreview.dpr) return true;
+  cosPreview.w = w;
+  cosPreview.h = h;
+  cosPreview.dpr = dpr;
+  cv.width = Math.round(w * dpr);
+  cv.height = Math.round(h * dpr);
+  const c = cosPreview.c;
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const g = c.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, Math.max(w, h) * 0.75);
+  g.addColorStop(0, '#1a2340');
+  g.addColorStop(0.55, '#111526');
+  g.addColorStop(1, '#0a0a14');
+  cosPreview.bg = g;
+  return true;
+}
+
+function cosPreviewParticle(color, x, y, vx, vy, r, life, shape) {
+  if (cosPreview.particles.length >= COS_PREV_MAX_PARTICLES) return;
+  cosPreview.particles.push({
+    color, x, y, vx, vy, r, life, maxLife: life, shape: shape || 'circle'
   });
-});
+}
 
-function cosCarouselStep(dir) {
-  const st = COS_CAROUSELS[currentCosTab];
-  if (st) st.step(dir);
+// Фишка превью рисуется теми же спрайтами, что и в игре.
+function drawCosPreviewChip(x, y, r, color, head, glow) {
+  const c = cosPreview.c;
+  const mainCtx = ctx;
+  ctx = c;
+  try {
+    c.beginPath();
+    c.ellipse(x, y + r * 0.92 + 5, r * 1.05, r * 0.5, 0, 0, Math.PI * 2);
+    c.fillStyle = 'rgba(0,0,0,0.45)';
+    c.fill();
+    if (glow > 0) {
+      const spr = getGlowSprite(Math.min(5, Math.max(1, Math.round(glow))));
+      const gr = r + 10 + glow * 14;
+      c.drawImage(spr, x - gr, y - gr, gr * 2, gr * 2);
+    }
+    const bodySpr = getBodySprite(color, 0, true);
+    const bs = r / BODY_BASE_R;
+    c.drawImage(bodySpr, x - (BODY_SPR / 2) * bs, y - (BODY_SPR / 2) * bs, BODY_SPR * bs, BODY_SPR * bs);
+    if (head && head !== 'none') {
+      const mainCtx2 = ctx;
+      ctx = c;
+      drawAccessory({ head, bobPhase: 0 }, x, y, r);
+      ctx = mainCtx2;
+    }
+  } finally {
+    ctx = mainCtx;
+  }
+}
+
+function cosPreviewFrame(time) {
+  if (!cosPreview.running) return;
+  cosPreview.raf = requestAnimationFrame(cosPreviewFrame);
+  if (!cosPreviewResize()) return;
+  const dt = cosPreview.last ? Math.min((time - cosPreview.last) / 1000, 0.05) : 0.016;
+  cosPreview.last = time;
+  cosPreview.t += dt;
+  if (cosPreview.pulse > 0) cosPreview.pulse = Math.max(0, cosPreview.pulse - dt * 2.2);
+
+  const c = cosPreview.c;
+  const w = cosPreview.w;
+  const h = cosPreview.h;
+  const tnow = cosPreview.t;
+  const r = Math.max(13, Math.min(w, h) * 0.16);
+  const cx = w / 2;
+  const cy = h / 2 - (h > 150 ? 6 : 2);
+  const kind = currentCosTab;
+
+  c.fillStyle = cosPreview.bg || '#0d1020';
+  c.fillRect(0, 0, w, h);
+
+  // Мягкое кольцо вокруг фишки.
+  c.beginPath();
+  c.arc(cx, cy, r * 2.1, 0, Math.PI * 2);
+  c.strokeStyle = 'rgba(78,205,196,0.18)';
+  c.lineWidth = 1.5;
+  c.stroke();
+  if (cosPreview.pulse > 0) {
+    c.beginPath();
+    c.arc(cx, cy, r * (2.1 + (1 - cosPreview.pulse) * 1.3), 0, Math.PI * 2);
+    c.strokeStyle = 'rgba(127,240,231,' + (cosPreview.pulse * 0.5).toFixed(2) + ')';
+    c.lineWidth = 2;
+    c.stroke();
+  }
+
+  let x = cx;
+  let y = cy;
+  let vx = 0;
+  let vy = 0;
+  let dashFlash = 0;
+  const orbit = Math.min(w * 0.26, r * 3.2);
+
+  if (kind === 'trail') {
+    const a = tnow * 1.5;
+    x = cx + Math.cos(a) * orbit;
+    y = cy + Math.sin(a * 2) * r * 0.5;
+    vx = -Math.sin(a) * orbit * 1.5;
+    vy = Math.cos(a * 2) * r * 0.5 * 3;
+  } else if (kind === 'dash') {
+    if (tnow >= cosPreview.dashAt) {
+      cosPreview.dashAt = tnow + 1.5;
+      cosPreview.dashDir = Math.random() < 0.5 ? -1 : 1;
+      const style = DASH_STYLES[settings.dash];
+      if (style) {
+        for (let i = 0; i < 16; i++) {
+          const ang = Math.random() * Math.PI * 2;
+          const sp = rand(style.speed * 18, style.speed * 52);
+          cosPreviewParticle(
+            style.colors[(Math.random() * style.colors.length) | 0],
+            x + Math.cos(ang) * r * 0.4,
+            y + Math.sin(ang) * r * 0.4,
+            Math.cos(ang) * sp,
+            Math.sin(ang) * sp,
+            rand(style.r[0], style.r[1]) * 1.5,
+            style.life * 1.3,
+            style.shape
+          );
+        }
+      }
+    }
+    const phase = tnow - (cosPreview.dashAt - 1.5);
+    const lunge = Math.sin(Math.min(1, phase / 0.35) * Math.PI) * cosPreview.dashDir;
+    x = cx + lunge * Math.min(w * 0.2, r * 2.6) + Math.sin(tnow * 1.2) * r * 0.3;
+    y = cy + Math.sin(tnow * 2.2) * r * 0.25;
+    dashFlash = Math.min(1, Math.max(0, 1 - phase / 0.5));
+  } else {
+    const sway = Math.min(w * 0.14, r * 2);
+    x = cx + Math.sin(tnow * 1.1) * sway;
+    y = cy + Math.sin(tnow * 2.2) * r * 0.28;
+    vx = Math.cos(tnow * 1.1) * sway * 1.1;
+    vy = Math.cos(tnow * 2.2) * r * 0.28 * 2.2;
+  }
+
+  // Шлейф: частицы появляются за движущейся фишкой.
+  if (kind === 'trail' && settings.trail !== 'none') {
+    const style = TRAIL_STYLES[settings.trail];
+    if (style) {
+      const sp0 = Math.hypot(vx, vy) || 1;
+      const bx = x - (vx / sp0) * r * 1.05;
+      const by = y - (vy / sp0) * r * 1.05;
+      for (let k = 0; k < 2; k++) {
+        cosPreviewParticle(
+          style.colors[(Math.random() * style.colors.length) | 0],
+          bx + rand(-r * 0.25, r * 0.25),
+          by + rand(-r * 0.25, r * 0.25),
+          (Math.random() - 0.5) * 24,
+          (Math.random() - 0.5) * 24 - 6,
+          rand(style.r[0], style.r[1]) * 1.5,
+          style.life * 1.2,
+          style.shape
+        );
+      }
+    }
+  }
+
+  for (let i = cosPreview.particles.length - 1; i >= 0; i--) {
+    const p = cosPreview.particles[i];
+    p.life -= dt;
+    if (p.life <= 0) { cosPreview.particles.splice(i, 1); continue; }
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.vx *= 0.96;
+    p.vy *= 0.96;
+  }
+
+  // Частицы под фишкой, затем сама фишка с аксессуаром.
+  for (const p of cosPreview.particles) {
+    const alpha = clamp(p.life / p.maxLife, 0, 1);
+    const pr = p.r * alpha;
+    c.fillStyle = rgbaCached(p.color, alpha);
+    if (p.shape === 'flake') {
+      c.strokeStyle = rgbaCached(p.color, alpha);
+      c.lineWidth = Math.max(1, pr * 0.4);
+      c.beginPath();
+      for (let a = 0; a < 3; a++) {
+        const ang = (a / 3) * Math.PI;
+        c.moveTo(p.x - Math.cos(ang) * pr, p.y - Math.sin(ang) * pr);
+        c.lineTo(p.x + Math.cos(ang) * pr, p.y + Math.sin(ang) * pr);
+      }
+      c.stroke();
+    } else if (p.shape === 'diamond') {
+      const d = pr * 1.4142;
+      c.beginPath();
+      c.moveTo(p.x, p.y - d);
+      c.lineTo(p.x + d, p.y);
+      c.lineTo(p.x, p.y + d);
+      c.lineTo(p.x - d, p.y);
+      c.closePath();
+      c.fill();
+    } else {
+      c.beginPath();
+      c.arc(p.x, p.y, pr, 0, Math.PI * 2);
+      c.fill();
+    }
+  }
+
+  drawCosPreviewChip(x, y, r, settings.color, settings.head, dashFlash > 0 ? 1 + dashFlash * 3 : 0);
+}
+
+function startCosPreview() {
+  if (!cosPreview.canvas) {
+    cosPreview.canvas = document.getElementById('cosPreview');
+    if (cosPreview.canvas) cosPreview.c = cosPreview.canvas.getContext('2d');
+  }
+  if (!cosPreview.canvas || !cosPreview.c) return;
+  cosPreview.t = 0;
+  cosPreview.last = 0;
+  cosPreview.dashAt = 0.6;
+  cosPreview.dashDir = 1;
+  cosPreview.pulse = 0;
+  cosPreview.particles.length = 0;
+  cosPreview.w = 0;
+  cosPreview.h = 0;
+  cosPreviewResize();
+  if (cosPreview.running) return;
+  cosPreview.running = true;
+  cosPreview.raf = requestAnimationFrame(cosPreviewFrame);
+}
+
+function stopCosPreview() {
+  cosPreview.running = false;
+  if (cosPreview.raf) cancelAnimationFrame(cosPreview.raf);
+  cosPreview.raf = 0;
 }
 
 function initCosmeticsPickers() {
-  COS_TABS.forEach(kind => {
-    COS_CAROUSELS[kind] = buildCosCarousel(kind);
-  });
+  COS_TABS.forEach(kind => buildCosPicker(kind));
   switchCosTab(currentCosTab);
+  cosUpdatePreviewName();
 }
 
 // ===== Аудио =====
@@ -1022,7 +1165,7 @@ document.addEventListener('click', e => {
   const el = target.closest('button, .color-swatch, .settings-icon, .toggle, .cos-item');
   if (!el || el.id === 'dashBtn') return;
   // У карусели свой звук: он играет только при смене выбранной карточки.
-  if (el.closest && el.closest('.cos-carousel')) return;
+  if (el.closest && el.closest('.cos-grid')) return;
   initAudio();
   playUiClickSound();
 }, true);
@@ -1149,9 +1292,9 @@ window.addEventListener('keydown', e => {
       closeCosmetics();
       return;
     }
-    if (e.code === 'ArrowUp' || e.code === 'ArrowDown') {
+    if (e.code === 'ArrowUp' || e.code === 'ArrowDown' || e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
       e.preventDefault();
-      cosCarouselStep(e.code === 'ArrowUp' ? -1 : 1);
+      cosStep((e.code === 'ArrowUp' || e.code === 'ArrowLeft') ? -1 : 1);
       return;
     }
   }
@@ -1381,6 +1524,28 @@ function inView(x, y, left, right, top, bottom, margin) {
   return x + m >= left && x - m <= right && y + m >= top && y - m <= bottom;
 }
 
+// Вспышка: цветной круг со свечением. Спрайт кэшируется по цвету.
+const flashSprites = new Map();
+function getFlashSprite(color) {
+  let spr = flashSprites.get(color);
+  if (spr) return spr;
+  const size = 96;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const cc = c.getContext('2d');
+  const half = size / 2;
+  const g = cc.createRadialGradient(half, half, 0, half, half, half);
+  g.addColorStop(0, `rgba(${color}, 1)`);
+  g.addColorStop(1, `rgba(${color}, 0)`);
+  cc.fillStyle = g;
+  cc.beginPath();
+  cc.arc(half, half, half, 0, Math.PI * 2);
+  cc.fill();
+  flashSprites.set(color, c);
+  return c;
+}
+
 function renderEffects(left, right, top, bottom) {
   const l = left === undefined ? -Infinity : left;
   const r = right === undefined ? Infinity : right;
@@ -1392,27 +1557,23 @@ function renderEffects(left, right, top, bottom) {
     const alpha = clamp(d.life / d.maxLife, 0, 1) * 0.5;
     ctx.beginPath();
     ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
-    ctx.fillStyle = `rgba(${d.color}, ${alpha})`;
+    ctx.fillStyle = rgbaCached(d.color, alpha);
     ctx.fill();
   }
   for (const f of flashes) {
     if (!inView(f.x, f.y, l, r, t, b, f.r * 2)) continue;
     const alpha = clamp(f.life / f.maxLife, 0, 1);
     const rr = f.r * (1.5 - alpha * 0.5);
-    const grad = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, rr);
-    grad.addColorStop(0, `rgba(${f.color}, ${alpha * 0.8})`);
-    grad.addColorStop(1, `rgba(${f.color}, 0)`);
-    ctx.beginPath();
-    ctx.arc(f.x, f.y, rr, 0, Math.PI * 2);
-    ctx.fillStyle = grad;
-    ctx.fill();
+    ctx.globalAlpha = alpha * 0.8;
+    ctx.drawImage(getFlashSprite(f.color), f.x - rr, f.y - rr, rr * 2, rr * 2);
   }
+  if (flashes.length) ctx.globalAlpha = 1;
   for (const ring of rings) {
     if (!inView(ring.x, ring.y, l, r, t, b, ring.r + 6)) continue;
     const alpha = clamp(ring.life / ring.maxLife, 0, 1);
     ctx.beginPath();
     ctx.arc(ring.x, ring.y, ring.r, 0, Math.PI * 2);
-    ctx.strokeStyle = `rgba(${ring.color}, ${alpha})`;
+    ctx.strokeStyle = rgbaCached(ring.color, alpha);
     ctx.lineWidth = ring.lineWidth * alpha;
     ctx.stroke();
   }
@@ -1420,28 +1581,31 @@ function renderEffects(left, right, top, bottom) {
     if (!inView(p.x, p.y, l, r, t, b, p.r + 4)) continue;
     const alpha = clamp(p.life / p.maxLife, 0, 1);
     const pr = p.r * alpha;
-    ctx.fillStyle = `rgba(${p.color}, ${alpha})`;
-    if (p.shape === 'flake' || p.shape === 'diamond') {
+    const fill = rgbaCached(p.color, alpha);
+    if (p.shape === 'flake') {
+      // Снежинка: три пересечённые линии.
+      ctx.strokeStyle = fill;
+      ctx.lineWidth = Math.max(1, pr * 0.45);
       ctx.beginPath();
-      if (p.shape === 'flake') {
-        // Снежинка: три пересечённые линии.
-        ctx.lineWidth = Math.max(1, pr * 0.45);
-        ctx.strokeStyle = `rgba(${p.color}, ${alpha})`;
-        for (let a = 0; a < 3; a++) {
-          const ang = (a / 3) * Math.PI;
-          ctx.moveTo(p.x - Math.cos(ang) * pr, p.y - Math.sin(ang) * pr);
-          ctx.lineTo(p.x + Math.cos(ang) * pr, p.y + Math.sin(ang) * pr);
-        }
-        ctx.stroke();
-      } else {
-        // Ледяной осколок: повёрнутый квадрат.
-        ctx.save();
-        ctx.translate(p.x, p.y);
-        ctx.rotate(Math.PI / 4);
-        ctx.fillRect(-pr, -pr, pr * 2, pr * 2);
-        ctx.restore();
+      for (let a = 0; a < 3; a++) {
+        const ang = (a / 3) * Math.PI;
+        ctx.moveTo(p.x - Math.cos(ang) * pr, p.y - Math.sin(ang) * pr);
+        ctx.lineTo(p.x + Math.cos(ang) * pr, p.y + Math.sin(ang) * pr);
       }
+      ctx.stroke();
+    } else if (p.shape === 'diamond') {
+      // Ледяной осколок: ромб без поворота контекста.
+      const d = pr * 1.4142;
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y - d);
+      ctx.lineTo(p.x + d, p.y);
+      ctx.lineTo(p.x, p.y + d);
+      ctx.lineTo(p.x - d, p.y);
+      ctx.closePath();
+      ctx.fill();
     } else {
+      ctx.fillStyle = fill;
       ctx.beginPath();
       ctx.arc(p.x, p.y, pr, 0, Math.PI * 2);
       ctx.fill();
@@ -2207,7 +2371,12 @@ function getAccessorySprite(head) {
 
 function drawAccessory(p, x, y, r) {
   if (!p.head || p.head === 'none') return;
-  const spr = getAccessorySprite(p.head);
+  let spr = p._accSpr;
+  if (!spr || p._accHead !== p.head) {
+    spr = getAccessorySprite(p.head);
+    p._accSpr = spr;
+    p._accHead = p.head;
+  }
   const s = r / ACC_BASE_R;
   ctx.drawImage(spr, x - ACC_ANCHOR_X * s, y - ACC_ANCHOR_Y * s, ACC_SPR_W * s, ACC_SPR_H * s);
 }
@@ -2780,14 +2949,25 @@ class Player {
 
     if (heatRatio > 0.1) {
       const glowR = r + 10 + heatRatio * 25;
-      const glowSpr = getGlowSprite(Math.max(1, Math.min(5, Math.round(heatRatio * 5))));
-      ctx.drawImage(glowSpr, this.x - glowR, drawY - glowR, glowR * 2, glowR * 2);
+      const gb = Math.max(1, Math.min(5, Math.round(heatRatio * 5)));
+      if (this._glowBucket !== gb) {
+        this._glowBucket = gb;
+        this._glowSpr = getGlowSprite(gb);
+      }
+      ctx.drawImage(this._glowSpr, this.x - glowR, drawY - glowR, glowR * 2, glowR * 2);
     }
 
     // Тело фишки берётся из кэша-спрайта: цвет и шаг нагрева.
+    // Спрайт ищется один раз на смену шага, а не каждый кадр.
     const humanLike = this.isPlayer || this.remote;
     const heatBucket = Math.max(0, Math.min(8, Math.round(heatRatio * 8)));
-    const bodySpr = getBodySprite(this.color, heatBucket, humanLike);
+    if (this._bodyBucket !== heatBucket || this._bodyHuman !== humanLike || this._bodyColor !== this.color) {
+      this._bodyBucket = heatBucket;
+      this._bodyHuman = humanLike;
+      this._bodyColor = this.color;
+      this._bodySpr = getBodySprite(this.color, heatBucket, humanLike);
+    }
+    const bodySpr = this._bodySpr;
     const bs = rx / BODY_BASE_R;
     ctx.drawImage(bodySpr, this.x - (BODY_SPR / 2) * bs, drawY - (BODY_SPR / 2) * bs, BODY_SPR * bs, BODY_SPR * bs);
 
@@ -2849,6 +3029,34 @@ class Player {
 }
 
 // ===== Зоны охлаждения =====
+// Зона одинакова для всех, поэтому один раз рисуем её в спрайт, а пульсацию
+// показываем через прозрачность. Так в кадре нет больших градиентных заливок.
+const ZONE_SPR = 256;
+let zoneSprite = null;
+function getZoneSprite() {
+  if (zoneSprite) return zoneSprite;
+  const c = document.createElement('canvas');
+  c.width = ZONE_SPR;
+  c.height = ZONE_SPR;
+  const cc = c.getContext('2d');
+  const half = ZONE_SPR / 2;
+  const grad = cc.createRadialGradient(half, half, 0, half, half, half);
+  grad.addColorStop(0, 'rgba(80, 180, 255, 0.26)');
+  grad.addColorStop(0.7, 'rgba(80, 180, 255, 0.16)');
+  grad.addColorStop(1, 'rgba(80, 180, 255, 0)');
+  cc.fillStyle = grad;
+  cc.beginPath();
+  cc.arc(half, half, half, 0, Math.PI * 2);
+  cc.fill();
+  cc.beginPath();
+  cc.arc(half, half, half - 2, 0, Math.PI * 2);
+  cc.strokeStyle = 'rgba(80, 180, 255, 0.35)';
+  cc.lineWidth = 3;
+  cc.stroke();
+  zoneSprite = c;
+  return c;
+}
+
 class CoolZone {
   constructor(x, y) {
     this.x = x;
@@ -2858,30 +3066,64 @@ class CoolZone {
   }
   update(dt) { this.pulse += dt * 1.5; }
   draw() {
-    // Зона не двигается, поэтому градиент делаем один раз,
-    // а пульсацию показываем через прозрачность.
-    if (!this.grad) {
-      this.grad = ctx.createRadialGradient(this.x, this.y, 0, this.x, this.y, this.r);
-      this.grad.addColorStop(0, 'rgba(80, 180, 255, 0.26)');
-      this.grad.addColorStop(0.7, 'rgba(80, 180, 255, 0.16)');
-      this.grad.addColorStop(1, 'rgba(80, 180, 255, 0)');
-    }
     ctx.globalAlpha = clamp((0.12 + Math.sin(this.pulse) * 0.04) / 0.16, 0.4, 1);
-    ctx.beginPath();
-    ctx.arc(this.x, this.y, this.r, 0, Math.PI * 2);
-    ctx.fillStyle = this.grad;
-    ctx.fill();
+    ctx.drawImage(getZoneSprite(), this.x - this.r, this.y - this.r, this.r * 2, this.r * 2);
     ctx.globalAlpha = 1;
-
-    ctx.beginPath();
-    ctx.arc(this.x, this.y, this.r, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(80, 180, 255, 0.35)';
-    ctx.lineWidth = 2;
-    ctx.stroke();
   }
 }
 
 // ===== Аптечка =====
+// Свечение и тело аптечки тоже спрайты: в кадре только два drawImage.
+const HEAL_SPR_R = 36;
+let healSprites = null;
+function getHealSprites() {
+  if (healSprites) return healSprites;
+  const R = HEAL_SPR_R;
+  const SPR = R * 2;
+  const scale = 2;
+  const r = HEAL_RADIUS;
+  const cx = R;
+  const cy = R;
+
+  const glow = document.createElement('canvas');
+  glow.width = SPR * scale;
+  glow.height = SPR * scale;
+  const gc = glow.getContext('2d');
+  gc.setTransform(scale, 0, 0, scale, 0, 0);
+  const gg = gc.createRadialGradient(cx, cy, 0, cx, cy, r * 2.2);
+  gg.addColorStop(0, 'rgba(46, 213, 115, 0.35)');
+  gg.addColorStop(1, 'rgba(46, 213, 115, 0)');
+  gc.fillStyle = gg;
+  gc.beginPath();
+  gc.arc(cx, cy, r * 2.2, 0, Math.PI * 2);
+  gc.fill();
+
+  const body = document.createElement('canvas');
+  body.width = SPR * scale;
+  body.height = SPR * scale;
+  const bc = body.getContext('2d');
+  bc.setTransform(scale, 0, 0, scale, 0, 0);
+  bc.beginPath();
+  bc.ellipse(cx, cy + r * 0.8, r * 0.9, r * 0.35, 0, 0, Math.PI * 2);
+  bc.fillStyle = 'rgba(0,0,0,0.35)';
+  bc.fill();
+  bc.beginPath();
+  bc.arc(cx, cy, r, 0, Math.PI * 2);
+  bc.fillStyle = '#2ed573';
+  bc.fill();
+  bc.lineWidth = 2;
+  bc.strokeStyle = 'rgba(255,255,255,0.6)';
+  bc.stroke();
+  const cw = r * 0.9;
+  const ch = r * 0.35;
+  bc.fillStyle = '#fff';
+  bc.fillRect(cx - cw / 2, cy - ch / 2, cw, ch);
+  bc.fillRect(cx - ch / 2, cy - cw / 2, ch, cw);
+
+  healSprites = { glow, body };
+  return healSprites;
+}
+
 class HealOrb {
   constructor(x, y) {
     this.x = x;
@@ -2900,48 +3142,18 @@ class HealOrb {
         const r = rand(HEAL_RESPAWN_MIN_DIST, HEAL_RESPAWN_MAX_DIST);
         this.x = this.pickupX + Math.cos(angle) * r;
         this.y = this.pickupY + Math.sin(angle) * r;
-        this.glowGrad = null;   // позиция изменилась — старый градиент не годится
         this.timer = 0;
       }
     }
   }
   draw() {
     if (this.timer > 0) return;
-    const r = HEAL_RADIUS;
-    const glow = 0.5 + Math.sin(this.pulse) * 0.2;
+    const spr = getHealSprites();
     const bob = Math.sin(this.pulse) * 3;
-
-    // Свечение тоже с готовым градиентом: пульс — через прозрачность.
-    if (!this.glowGrad) {
-      this.glowGrad = ctx.createRadialGradient(this.x, this.y, 0, this.x, this.y, r * 2.2);
-      this.glowGrad.addColorStop(0, 'rgba(46, 213, 115, 0.35)');
-      this.glowGrad.addColorStop(1, 'rgba(46, 213, 115, 0)');
-    }
-    ctx.globalAlpha = glow;
-    ctx.beginPath();
-    ctx.arc(this.x, this.y + bob, r * 2.2, 0, Math.PI * 2);
-    ctx.fillStyle = this.glowGrad;
-    ctx.fill();
+    ctx.globalAlpha = 0.5 + Math.sin(this.pulse) * 0.2;
+    ctx.drawImage(spr.glow, this.x - HEAL_SPR_R, this.y - HEAL_SPR_R, HEAL_SPR_R * 2, HEAL_SPR_R * 2);
     ctx.globalAlpha = 1;
-
-    ctx.beginPath();
-    ctx.ellipse(this.x, this.y + r * 0.8 + 4, r * 0.9, r * 0.35, 0, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(0,0,0,0.35)';
-    ctx.fill();
-
-    ctx.beginPath();
-    ctx.arc(this.x, this.y + bob, r, 0, Math.PI * 2);
-    ctx.fillStyle = '#2ed573';
-    ctx.fill();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = 'rgba(255,255,255,0.6)';
-    ctx.stroke();
-
-    const cw = r * 0.9;
-    const ch = r * 0.35;
-    ctx.fillStyle = '#fff';
-    ctx.fillRect(this.x - cw / 2, this.y + bob - ch / 2, cw, ch);
-    ctx.fillRect(this.x - ch / 2, this.y + bob - cw / 2, ch, cw);
+    ctx.drawImage(spr.body, this.x - HEAL_SPR_R, this.y + bob - HEAL_SPR_R, HEAL_SPR_R * 2, HEAL_SPR_R * 2);
   }
 }
 
@@ -2952,11 +3164,21 @@ function randomPointInDisk(radius, cx = 0, cy = 0) {
   return { x: cx + Math.cos(angle) * r, y: cy + Math.sin(angle) * r };
 }
 
+// Точка в кольце от minR до maxR вокруг центра: боты не появляются рядом с игроком.
+function randomPointInRing(minR, maxR, cx = 0, cy = 0) {
+  const angle = Math.random() * Math.PI * 2;
+  const r = Math.sqrt(rand(minR * minR, maxR * maxR));
+  return { x: cx + Math.cos(angle) * r, y: cy + Math.sin(angle) * r };
+}
+
+const MIN_BOT_SPAWN_DIST = 900;
+
 function createBotAt(x, y, usedNames) {
   const botName = generateRandomName(usedNames);
   const botColor = BOT_COLORS[Math.floor(Math.random() * BOT_COLORS.length)];
   const p = new Player(x, y, false, botName, botColor);
-  p.invuln = RESPAWN_INVULN;
+  // Без неуязвимости: новый бот сразу твёрдый, сквозь него нельзя пройти.
+  p.invuln = 0;
   p.temp = rand(0, BOT_START_TEMP_MAX);
   p.maxTemp = p.temp;
   return p;
@@ -2974,7 +3196,8 @@ function createInitialWorld() {
   const usedNames = new Set([currentNick]);
   const botPalette = [...BOT_COLORS].sort(() => Math.random() - 0.5);
   for (let i = 0; i < BOT_COUNT; i++) {
-    const pt = randomPointInDisk(INITIAL_WORLD_RADIUS, 0, 0);
+    // Игрок стартует в центре (0, 0), поэтому боты спавнятся не ближе MIN_BOT_SPAWN_DIST.
+    const pt = randomPointInRing(MIN_BOT_SPAWN_DIST, INITIAL_WORLD_RADIUS, 0, 0);
     const p = createBotAt(pt.x, pt.y, usedNames);
     p.color = botPalette[i % botPalette.length];
     players.push(p);
@@ -2990,41 +3213,71 @@ function maintainInfiniteWorld(dt) {
   if (streamTimer > 0) return;
   streamTimer = 0.25;
 
-  // Чистка далёкого мира — раз в 0.25 с, а не каждый кадр.
+  // Чистка далёкого мира и подсчёт ближних объектов — за один проход,
+  // без промежуточных массивов.
   const CULL_DIST = STREAM_RADIUS * 1.8;
-  zones = zones.filter(z => dist(z.x, z.y, player.x, player.y) < CULL_DIST);
-  heals = heals.filter(h => dist(h.x, h.y, player.x, player.y) < CULL_DIST);
-  players = players.filter(p => p.isPlayer || p.dead || dist(p.x, p.y, player.x, player.y) < CULL_DIST);
+  const cull2 = CULL_DIST * CULL_DIST;
+  const stream2 = STREAM_RADIUS * STREAM_RADIUS;
+  const px = player.x;
+  const py = player.y;
 
-  const usedNames = new Set(players.map(p => p.name));
+  let n = 0;
+  for (let i = 0; i < zones.length; i++) {
+    const z = zones[i];
+    if (dist2(z.x, z.y, px, py) < cull2) zones[n++] = z;
+  }
+  zones.length = n;
+  n = 0;
+  for (let i = 0; i < heals.length; i++) {
+    const h = heals[i];
+    if (dist2(h.x, h.y, px, py) < cull2) heals[n++] = h;
+  }
+  heals.length = n;
+  n = 0;
+  for (let i = 0; i < players.length; i++) {
+    const p = players[i];
+    if (p.isPlayer || p.dead || dist2(p.x, p.y, px, py) < cull2) players[n++] = p;
+  }
+  players.length = n;
 
-  const nearbyBots = players.filter(p => !p.dead && !p.isPlayer &&
-    dist(p.x, p.y, player.x, player.y) <= STREAM_RADIUS).length;
+  const usedNames = new Set();
+  let nearbyBots = 0;
+  let nearbyZones = 0;
+  let nearbyHeals = 0;
+  for (let i = 0; i < players.length; i++) {
+    const p = players[i];
+    usedNames.add(p.name);
+    if (!p.dead && !p.isPlayer && dist2(p.x, p.y, px, py) <= stream2) nearbyBots++;
+  }
+  for (let i = 0; i < zones.length; i++) {
+    const z = zones[i];
+    if (dist2(z.x, z.y, px, py) <= stream2) nearbyZones++;
+  }
+  for (let i = 0; i < heals.length; i++) {
+    const h = heals[i];
+    if (h.timer <= 0 && dist2(h.x, h.y, px, py) <= stream2) nearbyHeals++;
+  }
 
   if (nearbyBots < BOT_COUNT) {
     const need = BOT_COUNT - nearbyBots;
     for (let i = 0; i < Math.min(need, 2); i++) {
-      const pt = randomPointInDisk(EXTRA_SPAWN_RADIUS, player.x, player.y);
+      const pt = randomPointInRing(MIN_BOT_SPAWN_DIST, EXTRA_SPAWN_RADIUS, px, py);
       players.push(createBotAt(pt.x, pt.y, usedNames));
     }
   }
 
-  const nearbyZones = zones.filter(z =>
-    dist(z.x, z.y, player.x, player.y) <= STREAM_RADIUS).length;
   const targetZonesNearby = 14;
   if (nearbyZones < targetZonesNearby) {
     for (let i = 0; i < 2; i++) {
-      const pt = randomPointInDisk(EXTRA_SPAWN_RADIUS, player.x, player.y);
+      const pt = randomPointInDisk(EXTRA_SPAWN_RADIUS, px, py);
       zones.push(new CoolZone(pt.x, pt.y));
     }
   }
 
-  const nearbyHeals = heals.filter(h =>
-    dist(h.x, h.y, player.x, player.y) <= STREAM_RADIUS && h.timer <= 0).length;
   const targetHealsNearby = 26;
   if (nearbyHeals < targetHealsNearby) {
     for (let i = 0; i < 3; i++) {
-      const pt = randomPointInDisk(EXTRA_SPAWN_RADIUS, player.x, player.y);
+      const pt = randomPointInDisk(EXTRA_SPAWN_RADIUS, px, py);
       heals.push(new HealOrb(pt.x, pt.y));
     }
   }
@@ -3465,11 +3718,13 @@ function openCosmetics() {
   initCosmeticsPickers();
   applySettingsToUI();
   document.getElementById('cosmeticsModal').classList.add('show');
+  startCosPreview();
   syncBackGuard();
 }
 
 function closeCosmetics() {
   document.getElementById('cosmeticsModal').classList.remove('show');
+  stopCosPreview();
   syncBackGuard();
 }
 
@@ -3513,6 +3768,7 @@ function exitToMainMenu() {
   document.getElementById('pauseModal').classList.remove('show');
   document.getElementById('settingsModal').classList.remove('show');
   document.getElementById('cosmeticsModal').classList.remove('show');
+  stopCosPreview();
   document.getElementById('rulesModal').classList.remove('show');
   document.getElementById('resultModal').classList.remove('show');
   document.getElementById('mainMenu').classList.remove('hidden');
@@ -3746,10 +4002,11 @@ function handleCombat(dt) {
 }
 
 // ===== Рендер =====
-// На телефоне экран маленький, поэтому картинка уменьшается и видно больше арены.
+// На телефоне экран маленький, поэтому картинка немного уменьшается.
+// Нижний предел поднят: фишки должны быть хорошо видны.
 function cameraZoom() {
   if (!IS_TOUCH) return 1;
-  return Math.max(0.55, Math.min(1, H / 700));
+  return Math.max(0.72, Math.min(1, H / 660));
 }
 
 // Список живых игроков для отрисовки: один массив на всю игру, без мусора.
@@ -3827,20 +4084,39 @@ function render() {
   ctx.restore();
 }
 
+// Сетка — готовый повторяющийся узор 100×100: одна заливка вместо десятков
+// линий за кадр.
+let gridPattern = null;
+function getGridPattern() {
+  if (gridPattern !== null) return gridPattern || null;
+  gridPattern = false;
+  try {
+    const c = document.createElement('canvas');
+    c.width = 100;
+    c.height = 100;
+    const cc = c.getContext('2d');
+    cc.strokeStyle = 'rgba(255,255,255,0.03)';
+    cc.lineWidth = 1;
+    cc.beginPath();
+    cc.moveTo(0.5, 0);
+    cc.lineTo(0.5, 100);
+    cc.moveTo(0, 0.5);
+    cc.lineTo(100, 0.5);
+    cc.stroke();
+    gridPattern = ctx.createPattern(c, 'repeat') || false;
+  } catch (e) {
+    gridPattern = false;
+  }
+  return gridPattern || null;
+}
+
 function drawGrid(camX, camY, zoom) {
-  const step = 100;
+  const pat = getGridPattern();
+  if (!pat) return;
   const halfW = W / 2 / zoom;
   const halfH = H / 2 / zoom;
-  const x0 = Math.floor((camX - halfW) / step) * step;
-  const x1 = camX + halfW;
-  const y0 = Math.floor((camY - halfH) / step) * step;
-  const y1 = camY + halfH;
-  ctx.strokeStyle = 'rgba(255,255,255,0.03)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (let x = x0; x <= x1; x += step) { ctx.moveTo(x, y0); ctx.lineTo(x, y1); }
-  for (let y = y0; y <= y1; y += step) { ctx.moveTo(x0, y); ctx.lineTo(x1, y); }
-  ctx.stroke();
+  ctx.fillStyle = pat;
+  ctx.fillRect(camX - halfW, camY - halfH, halfW * 2, halfH * 2);
 }
 
 // ===== Мини-карта =====
@@ -3880,28 +4156,31 @@ function renderMinimap() {
   const toMapX = (wx) => size / 2 + (wx - player.x) * scale;
   const toMapY = (wy) => size / 2 + (wy - player.y) * scale;
 
+  // Все зоны — одним путём: одна заливка и одна обводка вместо сотен.
+  mctx.beginPath();
   for (const z of zones) {
     const mx = toMapX(z.x), my = toMapY(z.y);
     const mr = z.r * scale;
     if (mx + mr < 0 || mx - mr > size || my + mr < 0 || my - mr > size) continue;
-    mctx.beginPath();
+    mctx.moveTo(mx + mr, my);
     mctx.arc(mx, my, mr, 0, Math.PI * 2);
-    mctx.fillStyle = 'rgba(80, 180, 255, 0.25)';
-    mctx.fill();
-    mctx.strokeStyle = 'rgba(80, 180, 255, 0.5)';
-    mctx.lineWidth = 1;
-    mctx.stroke();
   }
+  mctx.fillStyle = 'rgba(80, 180, 255, 0.25)';
+  mctx.fill();
+  mctx.strokeStyle = 'rgba(80, 180, 255, 0.5)';
+  mctx.lineWidth = 1;
+  mctx.stroke();
 
+  mctx.beginPath();
   for (const h of heals) {
     if (h.timer > 0) continue;
     const mx = toMapX(h.x), my = toMapY(h.y);
     if (mx < 0 || mx > size || my < 0 || my > size) continue;
-    mctx.beginPath();
+    mctx.moveTo(mx + 2.5, my);
     mctx.arc(mx, my, 2.5, 0, Math.PI * 2);
-    mctx.fillStyle = '#2ed573';
-    mctx.fill();
   }
+  mctx.fillStyle = '#2ed573';
+  mctx.fill();
 
   for (const p of players) {
     if (p.dead || p.isPlayer) continue;
@@ -4112,7 +4391,19 @@ YandexSDK.init().then(() => {
     const name = YandexSDK.getPlayerName();
     if (name) document.getElementById('nickInput').value = name.slice(0, 14);
   }
+  if (typeof YandexSDK.loadPlayerData === 'function') {
+    YandexSDK.loadPlayerData(['settings']).then(data => {
+      if (data && data.settings) applyCloudSettings(data.settings);
+    }).catch(() => {});
+  }
 });
 
 window.addEventListener('pointerdown', () => { YandexSDK.init().then(() => YandexSDK.ready()); }, { once: true });
 window.addEventListener('keydown', () => { YandexSDK.init().then(() => YandexSDK.ready()); }, { once: true });
+
+// Перед закрытием страницы сразу отправляем настройки в профиль Яндекс Игр.
+window.addEventListener('pagehide', () => {
+  if (window.YandexSDK && typeof YandexSDK.flushPlayerData === 'function') {
+    YandexSDK.flushPlayerData();
+  }
+});

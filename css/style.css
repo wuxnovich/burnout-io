@@ -545,6 +545,22 @@ canvas#canvas { display: block; position: fixed; inset: 0; touch-action: none; }
   touch-action: manipulation;
 }
 .modal-btn-reward:hover { filter: brightness(1.08); }
+.modal-btn-secondary {
+  margin-top: 10px;
+  padding: 11px 24px;
+  font-size: 14px;
+  font-weight: 600;
+  min-width: 270px; max-width: 100%;
+  background: rgba(255,255,255,0.08);
+  border: 1px solid rgba(255,255,255,0.22);
+  border-radius: 10px;
+  cursor: pointer;
+  color: #fff;
+  font-family: inherit;
+  touch-action: manipulation;
+  transition: background 0.15s;
+}
+.modal-btn-secondary:hover { background: rgba(255,255,255,0.16); }
 
 #rulesModal {
   position: fixed; inset: 0; display: none;
@@ -1107,9 +1123,9 @@ body.in-yandex .rules-card {
   background: linear-gradient(160deg, #1c1c2e, #12121c);
   border: 1px solid rgba(255,255,255,0.1);
   border-radius: 18px;
-  padding: 22px 26px;
-  width: 460px; max-width: 92vw;
-  max-height: 90vh;
+  padding: 20px 24px;
+  width: 640px; max-width: 94vw;
+  max-height: 92vh;
   overflow-y: auto;
   box-shadow: 0 20px 60px rgba(0,0,0,0.7);
   animation: slideUp 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.2);
@@ -1117,12 +1133,12 @@ body.in-yandex .rules-card {
 }
 .cos-card h2 {
   font-family: 'Orbitron', sans-serif;
-  font-size: 22px; margin-bottom: 12px; text-align: center;
+  font-size: 22px; margin-bottom: 10px; text-align: center;
 }
 .cos-tabs {
   display: flex; gap: 6px;
   padding: 4px;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
   background: rgba(0,0,0,0.4);
   border: 1px solid rgba(255,255,255,0.12);
   border-radius: 10px;
@@ -1143,118 +1159,69 @@ body.in-yandex .rules-card {
 }
 .cos-tab:hover { color: #fff; }
 .cos-tab.selected { background: rgba(78,205,196,0.22); color: #4ecdc4; }
-/* Карусель-барабан: карточки крутятся по вертикали. Листается свайпом,
-   колесом мыши, стрелками и нажатием на соседнюю карточку. */
-.cos-carousel {
-  --cos-radius: 90px;
-  --cos-angle: 30deg;
-  --cos-drag-step: 46px;
-  position: relative;
-  height: 156px;
-  margin: 0 -6px;
-  perspective: 760px;
-  overflow: hidden;
-  touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
-  cursor: grab;
-}
-.cos-carousel:active { cursor: grabbing; }
-/* Подсветка под центральной карточкой. */
-.cos-carousel::before {
-  content: '';
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: min(290px, 88%);
-  height: 64px;
-  transform: translate(-50%, -50%);
-  border-radius: 14px;
-  background: radial-gradient(ellipse at center, rgba(78,205,196,0.22), rgba(78,205,196,0.05) 60%, transparent 72%);
-  box-shadow: 0 0 26px rgba(78,205,196,0.14);
-  pointer-events: none;
-  z-index: 0;
-}
-.cos-drum {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  transform-style: preserve-3d;
-}
-.cos-drum .cos-item {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: min(250px, 76%);
-  justify-content: center;
-  padding: 9px 14px;
-  will-change: transform, opacity;
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
-}
-.cos-drum .cos-item .cos-ico {
-  width: 32px;
-  height: 32px;
-  flex-basis: 32px;
-  font-size: 17px;
-}
-.cos-drum .cos-item .cos-ico-label { font-size: 13px; }
-.cos-step {
-  position: absolute;
-  right: 2px;
-  z-index: 120;
-  width: 28px;
-  height: 28px;
+/* Витрина косметики: слева живое превью фишки, справа сетка предметов. */
+.cos-stage {
   display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 11px;
-  color: rgba(255,255,255,0.7);
-  background: rgba(255,255,255,0.08);
-  border: 1px solid rgba(255,255,255,0.14);
-  border-radius: 50%;
-  cursor: pointer;
-  font-family: inherit;
-  touch-action: manipulation;
-  transition: background 0.15s, color 0.15s;
+  flex-direction: column;
+  gap: 12px;
 }
-.cos-step:hover { background: rgba(255,255,255,0.2); color: #fff; }
-.cos-step-up { top: calc(50% - 32px); }
-.cos-step-down { top: calc(50% + 4px); }
-.cos-count {
+.cos-preview-wrap {
+  position: relative;
+  height: 180px;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid rgba(255,255,255,0.09);
+  background: #0b0b16;
+  flex-shrink: 0;
+}
+.cos-preview {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.cos-preview-name {
   position: absolute;
-  left: 4px;
-  top: 50%;
-  transform: translateY(-50%);
-  z-index: 120;
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 12px;
-  color: rgba(255,255,255,0.55);
+  left: 0; right: 0; bottom: 8px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 700;
+  color: #eafffb;
+  text-shadow: 0 1px 6px rgba(0,0,0,0.8);
   pointer-events: none;
-  font-variant-numeric: tabular-nums;
+}
+.cos-panes { min-width: 0; }
+.cos-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+  max-height: 190px;
+  overflow-y: auto;
+  padding: 2px;
+  touch-action: pan-y;
 }
 .cos-item {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
-  font-size: 12px;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 4px;
+  font-size: 11.5px;
   font-weight: 600;
-  line-height: 1.25;
-  text-align: left;
+  line-height: 1.2;
+  text-align: center;
   color: rgba(255,255,255,0.78);
   background: linear-gradient(145deg, rgba(255,255,255,0.09), rgba(255,255,255,0.035));
   border: 1px solid rgba(255,255,255,0.14);
   border-radius: 11px;
   cursor: pointer;
   font-family: inherit;
-  transition: background 0.15s, color 0.15s, border-color 0.15s, transform 0.15s, box-shadow 0.15s;
+  transition: background 0.15s, color 0.15s, border-color 0.15s, box-shadow 0.15s;
   touch-action: manipulation;
 }
 .cos-item:hover {
   background: linear-gradient(145deg, rgba(255,255,255,0.17), rgba(255,255,255,0.07));
   color: #fff;
-  transform: translateY(-1px);
 }
 .cos-item.selected {
   background: linear-gradient(145deg, rgba(78,205,196,0.26), rgba(78,205,196,0.1));
@@ -1263,13 +1230,13 @@ body.in-yandex .rules-card {
   box-shadow: 0 0 0 1px rgba(78,205,196,0.25), 0 6px 16px rgba(78,205,196,0.16);
 }
 .cos-ico {
-  width: 28px;
-  height: 28px;
-  flex: 0 0 28px;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 15px;
+  font-size: 16px;
   line-height: 1;
   border-radius: 50%;
   background: radial-gradient(circle at 35% 28%, rgba(255,255,255,0.22), rgba(255,255,255,0.04));
@@ -1297,27 +1264,25 @@ body.in-yandex .cos-card { max-height: 100%; overflow-y: auto; }
 }
 
 @media (max-width: 560px) {
-  .cos-card { padding: 18px 16px; }
+  .cos-card { padding: 16px 14px; }
   .cos-card h2 { font-size: 19px; margin-bottom: 8px; }
-  .cos-drum .cos-item { width: 82%; }
-  .cos-item { font-size: 11px; padding: 8px; }
+  .cos-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 
 @media (orientation: landscape) and (max-height: 520px) {
-  .cos-card { padding: 12px 16px; max-height: 97vh; }
-  .cos-card h2 { font-size: 17px; margin-bottom: 6px; }
-  .cos-tabs { margin-bottom: 8px; }
-  .cos-tab { padding: 6px 8px; font-size: 12px; }
-  .cos-carousel { --cos-radius: 56px; --cos-angle: 32deg; --cos-drag-step: 34px; height: 104px; }
-  .cos-carousel::before { height: 46px; width: min(230px, 84%); }
-  .cos-drum .cos-item { padding: 5px 8px; font-size: 11px; gap: 6px; }
-  .cos-drum .cos-item .cos-ico { width: 24px; height: 24px; flex-basis: 24px; font-size: 14px; }
-  .cos-drum .cos-item .cos-ico-label { font-size: 11px; }
-  .cos-step { width: 22px; height: 22px; font-size: 10px; }
-  .cos-step-up { top: calc(50% - 25px); }
-  .cos-step-down { top: calc(50% + 3px); }
-  .cos-item { padding: 5px 7px; font-size: 11px; gap: 6px; }
+  .cos-card { padding: 10px 14px; max-height: 97vh; width: 700px; }
+  .cos-card h2 { font-size: 16px; margin-bottom: 5px; }
+  .cos-tabs { margin-bottom: 7px; }
+  .cos-tab { padding: 5px 8px; font-size: 12px; }
+  .cos-stage { flex-direction: row; gap: 10px; align-items: stretch; }
+  .cos-preview-wrap { flex: 0 0 40%; height: auto; min-height: 142px; }
+  .cos-preview-name { font-size: 11.5px; bottom: 5px; }
+  .cos-panes { flex: 1; min-width: 0; }
+  .cos-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; max-height: 198px; }
+  .cos-item { padding: 6px 3px; font-size: 10.5px; gap: 4px; border-radius: 9px; }
   .cos-ico { width: 24px; height: 24px; flex-basis: 24px; font-size: 13px; }
+  .cos-ico-svg { width: 15px; height: 15px; }
+  .settings-actions { margin-top: 8px; }
   .menu-btn-cosmetics { padding: 7px; font-size: 13px; margin-top: 0; }
   .menu-btn-multi { padding: 7px; font-size: 13px; margin-top: 0; }
 }

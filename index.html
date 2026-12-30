@@ -212,14 +212,22 @@
       <button class="cos-tab" data-tab="trail" onclick="switchCosTab('trail')" data-i18n="cosTrail">Шлейф</button>
       <button class="cos-tab" data-tab="dash" onclick="switchCosTab('dash')" data-i18n="cosDash">Рывок</button>
     </div>
-    <div class="cos-pane" id="cosPaneHead">
-      <div class="cos-carousel" id="headPicker" data-kind="head"></div>
-    </div>
-    <div class="cos-pane" id="cosPaneTrail" hidden>
-      <div class="cos-carousel" id="trailPicker" data-kind="trail"></div>
-    </div>
-    <div class="cos-pane" id="cosPaneDash" hidden>
-      <div class="cos-carousel" id="dashPicker" data-kind="dash"></div>
+    <div class="cos-stage">
+      <div class="cos-preview-wrap">
+        <canvas id="cosPreview" class="cos-preview"></canvas>
+        <div class="cos-preview-name" id="cosPreviewName"></div>
+      </div>
+      <div class="cos-panes">
+        <div class="cos-pane" id="cosPaneHead">
+          <div class="cos-grid" id="headPicker" data-kind="head"></div>
+        </div>
+        <div class="cos-pane" id="cosPaneTrail" hidden>
+          <div class="cos-grid" id="trailPicker" data-kind="trail"></div>
+        </div>
+        <div class="cos-pane" id="cosPaneDash" hidden>
+          <div class="cos-grid" id="dashPicker" data-kind="dash"></div>
+        </div>
+      </div>
     </div>
     <div class="settings-actions">
       <button class="settings-close" onclick="closeCosmetics()" data-i18n="btnDone">Готово</button>
@@ -234,6 +242,7 @@
     <div class="stats-grid" id="statsGrid"></div>
     <button class="modal-btn" onclick="onRestartFromResult()" data-i18n="btnPlayAgain">Играть снова</button>
     <button class="modal-btn-reward" id="btnRevive" onclick="tryReviveWithAd()" data-i18n="btnRevive">Продолжить за рекламу</button>
+    <button class="modal-btn-secondary" onclick="exitToMainMenu()" data-i18n="pauseExit">Выйти в главное меню</button>
     <div class="modal-hint" data-i18n="resultHint">Enter — играть снова · Esc — в главное меню</div>
   </div>
 </div>

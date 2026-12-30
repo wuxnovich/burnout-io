@@ -83,6 +83,50 @@ const YandexSDK = (() => {
     return '';
   }
 
+  // ===== Данные игрока (запасное хранилище настроек) =====
+  // Внутри Яндекс Игр localStorage может быть недоступен, поэтому настройки
+  // дублируются в профиль игрока через SDK.
+  let saveDataTimer = 0;
+  let pendingData = null;
+
+  function loadPlayerData(keys) {
+    return new Promise(resolve => {
+      try {
+        if (!player || !player.getData) { resolve(null); return; }
+        const res = player.getData(keys);
+        if (res && typeof res.then === 'function') {
+          res.then(data => resolve(data || null)).catch(() => resolve(null));
+        } else {
+          resolve(res || null);
+        }
+      } catch (e) {
+        resolve(null);
+      }
+    });
+  }
+
+  function sendPendingData(flush) {
+    if (!pendingData || !player || !player.setData) return;
+    clearTimeout(saveDataTimer);
+    const payload = pendingData;
+    pendingData = null;
+    try {
+      const res = player.setData(payload, !!flush);
+      if (res && res.catch) res.catch(() => {});
+    } catch (e) {}
+  }
+
+  function savePlayerData(data) {
+    if (!player || !player.setData) return;
+    pendingData = Object.assign({}, pendingData || {}, data);
+    clearTimeout(saveDataTimer);
+    saveDataTimer = setTimeout(() => sendPendingData(false), 400);
+  }
+
+  function flushPlayerData() {
+    sendPendingData(true);
+  }
+
   function getLang() {
     try {
       if (sdk && sdk.environment && sdk.environment.i18n) {
@@ -209,6 +253,9 @@ const YandexSDK = (() => {
     isAvailable,
     isAdInProgress,
     getPlayerName,
+    loadPlayerData,
+    savePlayerData,
+    flushPlayerData,
     getLang,
     canShowFullscreenAd,
     showFullscreenAd,
