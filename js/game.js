@@ -322,9 +322,16 @@ function toggleFullscreen() {
   }
 }
 
+// Android-приложение (Cordova) грузит игру с https://localhost.
+// Там окно и так полноэкранное, переключатель в настройках не нужен.
+function inAndroidApp() {
+  return typeof window.cordova !== 'undefined' ||
+    (location.protocol === 'https:' && location.hostname === 'localhost');
+}
+
 function initFullscreenSetting() {
   const row = document.getElementById('fullscreenRow');
-  if (row) row.hidden = !(IS_TOUCH && fullscreenSupported());
+  if (row) row.hidden = !(IS_TOUCH && fullscreenSupported()) || inAndroidApp();
   const evt = 'onfullscreenchange' in document ? 'fullscreenchange' : 'webkitfullscreenchange';
   document.addEventListener(evt, () => {
     syncFullscreenUI();
@@ -332,7 +339,7 @@ function initFullscreenSetting() {
   });
   // Если игрок включил полный экран раньше, включаем его снова при первом касании.
   // Браузер разрешает это только после действия пользователя.
-  if (IS_TOUCH && settings.fullscreen && fullscreenSupported()) {
+  if (IS_TOUCH && settings.fullscreen && fullscreenSupported() && !inAndroidApp()) {
     window.addEventListener('pointerdown', () => {
       if (settings.fullscreen && !isFullscreen()) enterFullscreen();
     }, { once: true });
