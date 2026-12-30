@@ -194,8 +194,12 @@
       } else if (msg.t === 'world') {
         applyWorld(msg);
       } else if (msg.t === 'heal') {
-        for (const h of heals) {
-          if (h.id === msg.id) { h.timer = HEAL_RESPAWN_TIME; break; }
+        if (msg.id != null) {
+          for (const h of heals) {
+            if (h.id === msg.id) { h.timer = HEAL_RESPAWN_TIME; break; }
+          }
+        } else if (typeof msg.i === 'number' && heals[msg.i]) {
+          heals[msg.i].timer = HEAL_RESPAWN_TIME;
         }
       } else if (msg.t === 'death') {
         onDeath(msg);
@@ -240,6 +244,8 @@
 
   // Добавление и удаление чанков мира (зоны и аптечки) по ходу игры.
   function applyWorld(msg) {
+    // Старый сервер этот тип сообщений не шлёт — ничего не делаем.
+    if (!Array.isArray(msg.z) && !Array.isArray(msg.h) && !Array.isArray(msg.d)) return;
     if (Array.isArray(msg.d) && msg.d.length) {
       const del = new Set(msg.d);
       zones = zones.filter(z => !del.has(z.id));
@@ -315,19 +321,33 @@
     S.room = msg.room || 1;
     S.rooms = msg.rooms || 1;
 
-    // Мир бесконечный: сервер присылает зоны и аптечки чанками [id, x, y(, таймер)].
+    // Мир: новый сервер присылает [id, x, y(, таймер)], старый — [x, y(, таймер)].
+    // Поддерживаем оба варианта, пока Render не обновится.
     const w = msg.world || {};
     zones = (w.zones || []).map(z => {
-      const zone = new CoolZone(z[1], z[2]);
-      zone.id = z[0];
+      if (z.length >= 3) {
+        const zone = new CoolZone(z[1], z[2]);
+        zone.id = z[0];
+        return zone;
+      }
+      const zone = new CoolZone(z[0], z[1]);
+      zone.id = z[0] + '_' + z[1];
       return zone;
     });
     heals = (w.heals || []).map(h => {
-      const orb = new HealOrb(h[1], h[2]);
-      orb.id = h[0];
-      orb.pickupX = h[1];
-      orb.pickupY = h[2];
-      orb.timer = h[3] || 0;
+      if (h.length >= 4) {
+        const orb = new HealOrb(h[1], h[2]);
+        orb.id = h[0];
+        orb.pickupX = h[1];
+        orb.pickupY = h[2];
+        orb.timer = h[3] || 0;
+        return orb;
+      }
+      const orb = new HealOrb(h[0], h[1]);
+      orb.id = h[0] + '_' + h[1];
+      orb.pickupX = h[0];
+      orb.pickupY = h[1];
+      orb.timer = h[2] || 0;
       return orb;
     });
 
