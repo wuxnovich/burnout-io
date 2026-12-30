@@ -64,9 +64,10 @@
       const saved = localStorage.getItem('burnout_mp_url');
       if (saved) return saved;
     } catch (e) {}
-    // Локальный сервер — только для разработки на localhost.
-    // Если index.html открыт прямо с диска (file:), идём на боевой сервер.
-    if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
+    // Локальный сервер — только для разработки (страница открыта по http с localhost).
+    // В Android-приложении Cordova грузит страницу с https://localhost — там нужен
+    // боевой сервер. Если index.html открыт с диска (file:), тоже боевой сервер.
+    if (location.protocol === 'http:' && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
       return 'ws://localhost:8080';
     }
     return regionUrl(regionId) || DEFAULT_SERVER;
