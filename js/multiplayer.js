@@ -6,7 +6,7 @@
   // Адрес сервера. Поменяйте после деплоя, если сервис называется иначе.
   // Можно переопределить без правки кода: ?mp=wss://адрес или
   // localStorage.setItem('burnout_mp_url', 'wss://адрес').
-  const DEFAULT_SERVER = 'wss://burnout-io-mp.onrender.com'; // временно: старый Render, пока не развёрнут Cloud.ru
+  const DEFAULT_SERVER = 'wss://burnout-io-mp.onrender.com';
   const INPUT_INTERVAL = 40; // мс, 25 пакетов в секунду
   const ARENA_RADIUS = 3600;
 
