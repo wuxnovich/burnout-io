@@ -22,7 +22,8 @@ js/mobile.js      джойстик и движение пальцем по эк�
 js/multiplayer.js сеть мультиплеера, синхронизация, оверлеи
 js/game.js        логика игры, отрисовка, боты, звук
 server/server.js  сервер мультиплеера (Node.js + WebSocket)
-render.yaml       настройки бесплатного хостинга Render
+server/Dockerfile образ для хостинга Cloud.ru Container Apps
+.github/workflows/cloudru.yml  автосборка образа в Cloud.ru Artifact Registry
 ```
 
 ## Управление
@@ -75,23 +76,53 @@ render.yaml       настройки бесплатного хостинга Ren
   игру с `?mp=ws://localhost:8080`.
 - Проверка сервера: `GET /health` возвращает JSON с числом игроков.
 
-### Бесплатный хостинг (Render)
+### Хостинг Cloud.ru (Container Apps)
 
 GitHub Pages умеет отдавать только статические файлы, поэтому для мультиплеера
-нужен отдельный сервер. Подходит бесплатный тариф Render (карта не нужна):
+нужен отдельный сервер. Он разворачивается в Cloud.ru Evolution Container Apps.
+У сервиса есть бесплатный объём (free tier): 50 ГБ RAM×час и 25 vCPU×час
+на организацию в месяц. При минимальной конфигурации 0,1 vCPU / 256 МБ
+небольшой сервер укладывается в него.
 
-1. Зайти на https://dashboard.render.com/register и войти через GitHub.
-2. Нажать New → Blueprint и выбрать репозиторий `wuxnovich/burnout-io`.
-   Render сам прочитает `render.yaml` и создаст веб-сервис `burnout-io-mp`
-   из папки `server` (план Free, регион Frankfurt).
-3. Нажать Apply. Через пару минут сервис будет доступен по адресу
-   `https://burnout-io-mp.onrender.com` (WebSocket: `wss://burnout-io-mp.onrender.com`).
-4. Если имя сервиса занято и адрес другой — поменять `DEFAULT_SERVER`
-   в `js/multiplayer.js` на `wss://<новое-имя>.onrender.com` и закоммитить.
+Подготовка (один раз):
 
-Особенность бесплатного тарифа: без посетителей сервис засыпает через 15 минут,
-первое подключение после сна занимает до минуты (игра пишет «Сервер просыпается…»).
-Пока игроки в игре, ввод идёт 25 раз в секунду, и сервис не спит.
+1. Зарегистрироваться в личном кабинете Cloud.ru: https://console.cloud.ru/.
+2. Создать персональный ключ доступа и сохранить Key ID и Key Secret.
+3. В личном кабинете открыть Artifact Registry, создать реестр (например,
+   `burnout`) и скопировать его URI вида `<registry>.cr.cloud.ru`.
+4. В GitHub открыть репозиторий `wuxnovich/burnout-io` → Settings → Secrets
+   and variables → Actions:
+   - в Variables добавить `CR_URI` = `<registry>.cr.cloud.ru`;
+   - в Secrets добавить `EVO_CR_LOGIN` = Key ID и `EVO_CR_PWD` = Key Secret.
+5. Сделать любой коммит в папку `server` или запустить workflow
+   `Build multiplayer server for Cloud.ru` вручную (Actions → Run workflow).
+   GitHub Actions соберёт образ `linux/amd64` из `server/Dockerfile`
+   и загрузит его в реестр как `burnout-mp:latest`.
+
+Создание контейнера:
+
+1. В Artifact Registry открыть образ `burnout-mp:latest` → меню →
+   «Создать Container App».
+2. Название контейнера: например, `burnout-io-mp` (имя должно быть
+   глобально уникальным, из него получится адрес
+   `burnout-io-mp.containerapps.ru`).
+3. Порт контейнера: `8080`. vCPU/RAM: `0.1 vCPU / 256 MB`.
+   Минимум экземпляров: `0`, максимум: `1`.
+   Тип масштабирования: Concurrency, мягкое ограничение `100`, жёсткое `0`.
+   Request-таймаут: `3600` секунд (чтобы WebSocket не рвался во время матча).
+   Idle-таймаут: `1800` секунд.
+4. Включить «Публичный адрес» и «Автоматическое развертывание».
+5. Нажать «Создать». После запуска скопировать публичный URL из консоли
+   (он имеет вид `https://<имя>.containerapps.ru`).
+6. Адрес WebSocket: `wss://<имя>.containerapps.ru`. Его нужно записать
+   в `DEFAULT_SERVER` в `js/multiplayer.js` и закоммитить.
+
+Проверка: `GET https://<имя>.containerapps.ru/health` (или `/`)
+возвращает JSON `{"ok":true,...}` с числом игроков.
+
+Пока контейнер Cloud.ru не создан, в `js/multiplayer.js` временно оставлен
+старый адрес Render (`wss://burnout-io-mp.onrender.com`), чтобы мультиплеер
+не сломался. После переключения на Cloud.ru Render больше не используется.
 
 ## Яндекс Игры
 

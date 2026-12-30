@@ -3253,9 +3253,7 @@ function endGame(killer) {
     { label: t('statPlace'), value: `${aliveCount + 1}`, cls: '' },
     { label: t('statTime'), value: fmtTime(survival), cls: '' },
     { label: t('statDamage'), value: Math.round(player.damageDealt), cls: 'good' },
-    { label: t('statKills'), value: player.kills, cls: 'good' },
-    { label: t('statMaxTemp'), value: Math.round(player.maxTemp) + '%', cls: player.maxTemp > 90 ? 'bad' : 'warn' },
-    { label: t('statZones'), value: fmtTime(player.timeInZone), cls: '' }
+    { label: t('statKills'), value: player.kills, cls: 'good' }
   ];
 
   statsGrid.innerHTML = stats.map(s => `
