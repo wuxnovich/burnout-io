@@ -3,7 +3,7 @@
 Аркадная io-игра: выживите на тепловой арене. Чем горячее фишка, тем быстрее она
 движется и тем сильнее ранит холодных соперников. При 100% температуры фишка сгорает.
 
-Игра подготовлена для публикации на Яндекс Играх и работает на телефонах.
+Игра подготовлена для публикации на Яндекс Играх и в RuStore и работает на телефонах.
 
 ## Играть
 
@@ -17,6 +17,7 @@ css/style.css     все стили, включая мобильную вёрс�
 js/i18n.js        переводы интерфейса: русский и английский
 js/nickname.js    проверка ника: только русские или английские буквы, фильтр мата
 js/yandex.js      интеграция с SDK Яндекс Игр (загрузка, геймплей, реклама)
+js/rustore.js     интеграция с RuStore: жизнь приложения Android и платежи Pay SDK
 js/snow.js        снег для главного меню и меню паузы
 js/mobile.js      джойстик и движение пальцем по экрану
 js/multiplayer.js сеть мультиплеера, синхронизация, оверлеи
@@ -130,3 +131,45 @@ GitHub Pages умеет отдавать только статические ф�
 
 Если SDK недоступен (обычная веб-страница), игра работает без рекламы: кнопка
 возрождения сразу продолжает матч.
+
+## RuStore
+
+RuStore принимает игры как Android-приложение (APK/AAB). Веб-игру для этого
+упаковывают через Cordova — так же, как HTML5-игры из Construct. Официальный
+плагин RuStore для HTML5-игр — `ru.rustore.pay` (платежи Pay SDK).
+
+Что уже есть в коде (`js/rustore.js`):
+
+- определение Cordova-окружения (в браузере, на GitHub Pages и в Яндекс Играх
+  модуль ничего не делает, игра работает как раньше);
+- пауза при сворачивании приложения (`pause`) и возврат звука при разворачивании
+  (`resume`);
+- системная кнопка «Назад» в Android: закрывает верхнее меню, в игре ставит
+  паузу, в главном меню закрывает приложение;
+- обёртки над Pay SDK: `RuStoreSDK.getProducts`, `getPurchases`, `purchase`,
+  `confirmPurchase`, `cancelPurchase`, `isRuStoreInstalled`, `openRuStore`,
+  `openRuStoreAuthorization`. ID товаров задаются в `PRODUCT_IDS` в `js/rustore.js`.
+- настройки и ник хранятся в localStorage — в Android WebView он работает.
+
+Как собрать и залить в RuStore:
+
+1. Установить Cordova и Android Studio: `npm install -g cordova`.
+2. Создать проект: `cordova create burnout-app io.burnout.game Burnout`.
+3. Скопировать `index.html`, `css`, `js` в `burnout-app/www/`.
+4. В `config.xml` указать горизонтальную ориентацию и полноэкранный режим:
+   `<preference name="Orientation" value="landscape" />`,
+   `<preference name="Fullscreen" value="true" />`.
+5. В `index.html` сборки должен быть `<script src="cordova.js"></script>`
+   (в репозитории он подключается автоматически только на Android).
+6. Скачать плагин `ru.rustore.pay.zip` из релизов на GitFlic и добавить его:
+   `cordova plugin add /путь/к/плагину/ru.rustore.pay`.
+7. В `ru.rustore.pay/src/android/res/values/rustore_pay_strings.xml` вписать
+   `rustore_PayClientSettings_consoleApplicationId` (ID приложения из RuStore
+   Консоль), `internalConfigKey` = `construct`, `deeplinkScheme` = своя схема.
+8. Товары создать в RuStore Консоль → Монетизация, их ID вписать в `PRODUCT_IDS`.
+9. Собрать подписанный APK/AAB (`cordova build android --release`) и загрузить
+   в RuStore Консоль. Package Name и подпись должны совпадать с приложением
+   в консоли.
+
+Если плагин платежей не подключён, игра всё равно работает: `RuStoreSDK`
+проверяет наличие плагина перед каждым вызовом.

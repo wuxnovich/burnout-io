@@ -3338,6 +3338,34 @@ window.onYandexPause = function () {
   if (running && !gameEnded && !paused) openPauseMenu();
 };
 
+// RuStore (Android-сборка через Cordova): приложение свернули или вернули.
+window.onAppPause = function () {
+  if (running && !gameEnded && !paused) openPauseMenu();
+};
+
+window.onAppResume = function () {
+  try {
+    if (audioCtx && audioCtx.state === 'suspended' && !adPausedGame) audioCtx.resume().catch(() => {});
+  } catch (e) {}
+  if (running && !paused) lastTime = performance.now();
+};
+
+// Системная кнопка «Назад» в Android: закрыть верхнее меню или поставить паузу.
+// Возвращает true, если нажатие обработано (тогда приложение не закрывается).
+window.onAppBack = function () {
+  const kind = topModal();
+  if (kind) {
+    backGuard = false;
+    closeModalByKind(kind);
+    return true;
+  }
+  if (running && !gameEnded) {
+    openPauseMenu();
+    return true;
+  }
+  return false;
+};
+
 // ===== Снег =====
 let menuSnow = null;
 let pauseSnow = null;
@@ -4404,6 +4432,9 @@ YandexSDK.init().then(() => {
 
 window.addEventListener('pointerdown', () => { YandexSDK.init().then(() => YandexSDK.ready()); }, { once: true });
 window.addEventListener('keydown', () => { YandexSDK.init().then(() => YandexSDK.ready()); }, { once: true });
+
+// RuStore: в браузере Cordova нет, init() сразу завершается и ничего не делает.
+if (window.RuStoreSDK) RuStoreSDK.init();
 
 // Перед закрытием страницы сразу отправляем настройки в профиль Яндекс Игр.
 window.addEventListener('pagehide', () => {
