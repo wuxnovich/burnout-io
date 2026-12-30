@@ -7,7 +7,7 @@ const IS_TOUCH = (window.matchMedia && window.matchMedia('(pointer: coarse)').ma
 
 const MOBILE = IS_TOUCH || window.innerWidth < 900;
 
-const BOT_COUNT = MOBILE ? 10 : 20;
+const BOT_COUNT = MOBILE ? 8 : 20;
 const MAX_HP = 100;
 const BURNOUT_TEMP = 100;
 const COOL_RATE = 8;
@@ -44,7 +44,7 @@ const EXTRA_SPAWN_RADIUS = 2600;
 
 const MINIMAP_SIZE = 180;
 const MINIMAP_RANGE = 2200;
-const MINIMAP_EVERY = MOBILE ? 4 : 2; // как часто перерисовывать мини-карту (в кадрах)
+const MINIMAP_EVERY = MOBILE ? 8 : 2; // как часто перерисовывать мини-карту (в кадрах)
 
 // Лимит частиц: на телефоне их меньше, чтобы не терять кадры.
 const MAX_PARTICLES = MOBILE ? 120 : 420;
@@ -1241,14 +1241,17 @@ function viewportSize() {
 }
 
 function resize() {
-  // На телефонах много пикселей не помогают, а нагружают видеокарту сильнее всего.
-  // В Android-приложении (WebView) рисуем в 1x — это в 2 с лишним раза меньше точек.
   const maxDpr = IS_TOUCH ? (inAndroidApp() ? 1.25 : 1.25) : 2;
-  DPR = Math.min(window.devicePixelRatio || 1, maxDpr);
+  const newDpr = Math.min(window.devicePixelRatio || 1, maxDpr);
   const vp = viewportSize();
+  const newPr = newDpr * qualityScale;
+  // Если размер и масштаб не изменились, не трогаем канвас: пересоздание
+  // холста каждый кадр (из-за частых resize на Android) сильно ломает плавность.
+  if (vp.w === W && vp.h === H && newDpr === DPR && newPr === PIXEL_RATIO) return;
+  DPR = newDpr;
   W = vp.w;
   H = vp.h;
-  PIXEL_RATIO = DPR * qualityScale;
+  PIXEL_RATIO = newPr;
   canvas.width = Math.round(W * PIXEL_RATIO);
   canvas.height = Math.round(H * PIXEL_RATIO);
   canvas.style.width = W + 'px';
@@ -2962,7 +2965,9 @@ class Player {
     ctx.fillStyle = 'rgba(0,0,0,0.45)';
     ctx.fill();
 
-    if (heatRatio > 0.1) {
+    // Свечение рисуем только для игрока и удалённых игроков: для ботов оно почти не заметно,
+    // а drawImage с альфой дорогой на телефоне.
+    if (heatRatio > 0.1 && (this.isPlayer || this.remote)) {
       const glowR = r + 10 + heatRatio * 25;
       const gb = Math.max(1, Math.min(5, Math.round(heatRatio * 5)));
       if (this._glowBucket !== gb) {
@@ -3016,8 +3021,8 @@ class Player {
       ctx.stroke();
     }
 
-    // Радиус со сжатием при ударе: аксессуар сжимается вместе с фишкой.
-    drawAccessory(this, this.x, drawY, rx);
+    // Аксессуары ботов не рисуем: экономит drawImage в каждом кадре.
+    if (this.isPlayer || this.remote) drawAccessory(this, this.x, drawY, rx);
 
     const nameLift = getAccessoryTop(this.head, r) + 14;
 
