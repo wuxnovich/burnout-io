@@ -134,7 +134,7 @@ canvas#canvas { display: block; position: fixed; inset: 0; touch-action: none; }
   font-size: 12px;
   line-height: 1.45;
   color: rgba(255,255,255,0.75);
-  max-height: 56px;
+  max-height: 84px;
   overflow: hidden;
 }
 .death-row { padding: 2px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -482,7 +482,7 @@ canvas#canvas { display: block; position: fixed; inset: 0; touch-action: none; }
   background: linear-gradient(160deg, #1c1c2e, #12121c);
   border: 1px solid rgba(255,255,255,0.1);
   border-radius: 18px; padding: 36px 44px;
-  min-width: min(480px, 100%); max-width: 92vw;
+  min-width: min(520px, 100%); max-width: 92vw;
   max-height: 92vh; overflow-y: auto;
   box-shadow: 0 20px 60px rgba(0,0,0,0.6);
   animation: slideUp 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.2);
@@ -523,6 +523,14 @@ canvas#canvas { display: block; position: fixed; inset: 0; touch-action: none; }
 }
 .modal-btn:hover { transform: translateY(-2px); box-shadow: 0 10px 28px rgba(78,205,196,0.45); }
 .modal-btn:active { transform: translateY(0); }
+/* Ряд «Играть снова» + «Выйти в главное меню»: обе кнопки рядом, выход справа. */
+.modal-actions {
+  display: flex; align-items: stretch; justify-content: center; gap: 10px;
+}
+.modal-actions > button {
+  flex: 1 1 0; min-width: 0; width: auto; margin-top: 0;
+  padding-left: 12px; padding-right: 12px; line-height: 1.2;
+}
 .modal-hint {
   margin-top: 12px;
   font-size: 12px;
@@ -530,12 +538,13 @@ canvas#canvas { display: block; position: fixed; inset: 0; touch-action: none; }
   letter-spacing: 0.3px;
 }
 .modal-btn-reward {
+  display: block;
   margin-top: 10px;
   padding: 12px 28px;
   font-size: 16px;
   font-weight: 700;
-  min-width: 270px; max-width: 100%;
-  background: linear-gradient(135deg, #f7b731, #e67e22);
+  width: 100%; min-width: 0; max-width: 100%;
+  background: #f7b731;
   border: none;
   border-radius: 10px;
   cursor: pointer;
@@ -547,7 +556,7 @@ canvas#canvas { display: block; position: fixed; inset: 0; touch-action: none; }
 .modal-btn-reward:hover { filter: brightness(1.08); }
 .modal-btn-secondary {
   margin-top: 10px;
-  padding: 11px 24px;
+  padding: 11px 12px;
   font-size: 14px;
   font-weight: 600;
   min-width: 270px; max-width: 100%;
@@ -748,8 +757,10 @@ canvas#canvas { display: block; position: fixed; inset: 0; touch-action: none; }
   #leaderboard h3 { font-size: 9px; margin-bottom: 4px; }
   .lb-rank { width: 18px; }
   /* Лента убийств видна и на телефоне. */
-  #deathFeedCard { padding: 5px 8px; font-size: 10.5px; max-height: 46px; border-radius: 8px; }
+  #deathFeedCard { padding: 5px 8px; font-size: 10.5px; max-height: 48px; border-radius: 8px; }
   .death-row { padding: 1px 0; }
+  /* На телефоне влезают две строки: третью не показываем, чтобы не было обрезанного края. */
+  .death-row:nth-child(n+3) { display: none; }
   #minimapWrap { width: 112px; height: 112px; right: calc(8px + env(safe-area-inset-right, 0px)); bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
   #tempBarWrap { width: 340px; max-width: 74vw; height: 22px; bottom: 150px; }
   #tempLabel { bottom: 176px; font-size: 12px; }
@@ -766,7 +777,8 @@ canvas#canvas { display: block; position: fixed; inset: 0; touch-action: none; }
   .stats-grid { grid-template-columns: 1fr; gap: 8px; }
   .stat-item { padding: 9px 12px; }
   .stat-value { font-size: 15px; }
-  .modal-btn, .modal-btn-reward { min-width: 0; width: 100%; }
+  .modal-btn, .modal-btn-reward, .modal-btn-secondary { min-width: 0; width: 100%; }
+  .modal-actions > button { padding-left: 8px; padding-right: 8px; font-size: 14px; }
   .pause-card { min-width: 0; width: 100%; padding: 28px 20px; }
   .settings-card { padding: 20px 16px; }
   .rules-card { padding: 16px 14px; }
@@ -893,6 +905,7 @@ body.in-yandex .rules-card {
   .lb-rank { width: 20px; }
   #deathFeedCard { display: block; padding: 5px 9px; font-size: 10.5px; max-height: 48px; border-radius: 8px; }
   .death-row { padding: 1px 0; }
+  .death-row:nth-child(n+3) { display: none; }
   #minimapWrap {
     width: 124px; height: 124px;
     right: calc(8px + env(safe-area-inset-right, 0px));
@@ -952,7 +965,9 @@ body.in-yandex .rules-card {
   .stat-item { padding: 6px 10px; }
   .stat-label { font-size: 11px; }
   .stat-value { font-size: 14px; }
-  .modal-btn, .modal-btn-reward { min-width: 0; width: 100%; padding: 9px 16px; font-size: 14px; }
+  .modal-btn, .modal-btn-reward, .modal-btn-secondary { min-width: 0; width: 100%; padding: 9px 16px; font-size: 14px; }
+  .modal-actions > button { width: auto; padding: 9px 10px; font-size: 13px; }
+  .modal-btn-reward { width: 100%; padding: 9px 16px; font-size: 14px; margin-top: 8px; }
   .modal-hint { margin-top: 8px; font-size: 11px; }
 
   .settings-card { padding: 14px 18px; max-height: 96vh; }

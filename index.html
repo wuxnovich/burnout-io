@@ -240,9 +240,11 @@
     <div id="modalTitle" class="modal-title">Поражение</div>
     <div id="modalSubtitle" class="modal-subtitle"></div>
     <div class="stats-grid" id="statsGrid"></div>
-    <button class="modal-btn" onclick="onRestartFromResult()" data-i18n="btnPlayAgain">Играть снова</button>
+    <div class="modal-actions">
+      <button class="modal-btn" onclick="onRestartFromResult()" data-i18n="btnPlayAgain">Играть снова</button>
+      <button class="modal-btn-secondary" onclick="exitToMainMenu()" data-i18n="pauseExit">Выйти в главное меню</button>
+    </div>
     <button class="modal-btn-reward" id="btnRevive" onclick="tryReviveWithAd()" data-i18n="btnRevive">Продолжить за рекламу</button>
-    <button class="modal-btn-secondary" onclick="exitToMainMenu()" data-i18n="pauseExit">Выйти в главное меню</button>
     <div class="modal-hint" data-i18n="resultHint">Enter — играть снова · Esc — в главное меню</div>
   </div>
 </div>

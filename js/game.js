@@ -1159,13 +1159,17 @@ function playUiClickSound() {
 }
 
 // Один обработчик на все кнопки интерфейса: звук играет до их действия.
+let lastUiClickAt = 0;
 document.addEventListener('click', e => {
   const target = e.target;
   if (!target || !target.closest) return;
-  const el = target.closest('button, .color-swatch, .settings-icon, .toggle, .cos-item');
+  const el = target.closest('button, .color-swatch, .settings-icon, #ingameSettingsIcon, .toggle, .cos-item, select, input[type="range"]');
   if (!el || el.id === 'dashBtn') return;
   // У карусели свой звук: он играет только при смене выбранной карточки.
   if (el.closest && el.closest('.cos-grid')) return;
+  const now = performance.now();
+  if (now - lastUiClickAt < 50) return;
+  lastUiClickAt = now;
   initAudio();
   playUiClickSound();
 }, true);
