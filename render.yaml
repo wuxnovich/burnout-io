@@ -1,5 +1,4 @@
 services:
-  # Европа (Франкфурт). Имя сервиса не менять: от него зависит адрес в клиенте.
   - type: web
     name: burnout-io-mp
     runtime: node
@@ -9,32 +8,3 @@ services:
     buildCommand: npm install
     startCommand: npm start
     healthCheckPath: /health
-    envVars:
-      - key: SERVER_REGION
-        value: eu
-  # Северная Америка (Орегон).
-  - type: web
-    name: burnout-io-mp-na
-    runtime: node
-    plan: free
-    region: oregon
-    rootDir: server
-    buildCommand: npm install
-    startCommand: npm start
-    healthCheckPath: /health
-    envVars:
-      - key: SERVER_REGION
-        value: na
-  # Азия (Сингапур).
-  - type: web
-    name: burnout-io-mp-asia
-    runtime: node
-    plan: free
-    region: singapore
-    rootDir: server
-    buildCommand: npm install
-    startCommand: npm start
-    healthCheckPath: /health
-    envVars:
-      - key: SERVER_REGION
-        value: asia
