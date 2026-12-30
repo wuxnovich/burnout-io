@@ -13,8 +13,8 @@
   const REGIONS = [
     { id: 'eu', key: 'regionEu', url: DEFAULT_SERVER },
     { id: 'ru', key: 'regionRu', url: '' },
-    { id: 'asia', key: 'regionAsia', url: '' },
-    { id: 'na', key: 'regionNa', url: '' },
+    { id: 'asia', key: 'regionAsia', url: 'wss://burnout-io-mp-asia.onrender.com' },
+    { id: 'na', key: 'regionNa', url: 'wss://burnout-io-mp-na.onrender.com' },
     { id: 'sa', key: 'regionSa', url: '' },
     { id: 'au', key: 'regionAu', url: '' }
   ];
