@@ -7,7 +7,7 @@ const IS_TOUCH = (window.matchMedia && window.matchMedia('(pointer: coarse)').ma
 
 const MOBILE = IS_TOUCH || window.innerWidth < 900;
 
-const BOT_COUNT = MOBILE ? 14 : 20;
+const BOT_COUNT = MOBILE ? 10 : 20;
 const MAX_HP = 100;
 const BURNOUT_TEMP = 100;
 const COOL_RATE = 8;
@@ -47,7 +47,7 @@ const MINIMAP_RANGE = 2200;
 const MINIMAP_EVERY = MOBILE ? 4 : 2; // как часто перерисовывать мини-карту (в кадрах)
 
 // Лимит частиц: на телефоне их меньше, чтобы не терять кадры.
-const MAX_PARTICLES = MOBILE ? 160 : 420;
+const MAX_PARTICLES = MOBILE ? 120 : 420;
 
 const PLAYER_COLORS = [
   '#00e5ff', '#ff2e63', '#ffd600', '#a855f7',
@@ -1243,7 +1243,7 @@ function viewportSize() {
 function resize() {
   // На телефонах много пикселей не помогают, а нагружают видеокарту сильнее всего.
   // В Android-приложении (WebView) рисуем в 1x — это в 2 с лишним раза меньше точек.
-  const maxDpr = IS_TOUCH ? (inAndroidApp() ? 1.5 : 1.25) : 2;
+  const maxDpr = IS_TOUCH ? (inAndroidApp() ? 1.25 : 1.25) : 2;
   DPR = Math.min(window.devicePixelRatio || 1, maxDpr);
   const vp = viewportSize();
   W = vp.w;
@@ -4409,8 +4409,8 @@ function updateQuality(time) {
   perfAcc = 0;
   perfFrames = 0;
   if (qualityCooldown > 0) return;
-  if (fps < 35 && qualityScale > 0.8) {
-    qualityScale = Math.max(0.8, qualityScale * 0.9);
+  if (fps < 40 && qualityScale > 0.75) {
+    qualityScale = Math.max(0.75, qualityScale * 0.85);
     qualityCooldown = 3;
     resize();
   }
