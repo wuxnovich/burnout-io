@@ -2,3 +2,7 @@ node_modules/
 .tmp*
 .freebuff/
 burnout-io.zip
+
+.build/
+rustore-build/
+*.keystore
