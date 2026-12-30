@@ -609,7 +609,7 @@
     updateEffects(dt);
     render();
     frameCounter++;
-    if (!MOBILE && frameCounter % MINIMAP_EVERY === 0) renderMinimap();
+    if (frameCounter % MINIMAP_EVERY === 0) renderMinimap();
     updateHUD(dt);
   }
 

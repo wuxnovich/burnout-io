@@ -7,7 +7,7 @@ const IS_TOUCH = (window.matchMedia && window.matchMedia('(pointer: coarse)').ma
 
 const MOBILE = IS_TOUCH || window.innerWidth < 900;
 
-const BOT_COUNT = MOBILE ? 5 : 20;
+const BOT_COUNT = MOBILE ? 14 : 20;
 const MAX_HP = 100;
 const BURNOUT_TEMP = 100;
 const COOL_RATE = 8;
@@ -44,10 +44,10 @@ const EXTRA_SPAWN_RADIUS = 2600;
 
 const MINIMAP_SIZE = 180;
 const MINIMAP_RANGE = 2200;
-const MINIMAP_EVERY = MOBILE ? 8 : 2; // как часто перерисовывать мини-карту (в кадрах)
+const MINIMAP_EVERY = MOBILE ? 3 : 2; // как часто перерисовывать мини-карту (в кадрах)
 
 // Лимит частиц: на телефоне их меньше, чтобы не терять кадры.
-const MAX_PARTICLES = MOBILE ? 40 : 420;
+const MAX_PARTICLES = MOBILE ? 220 : 420;
 
 const PLAYER_COLORS = [
   '#00e5ff', '#ff2e63', '#ffd600', '#a855f7',
@@ -165,7 +165,7 @@ const DEFAULT_SETTINGS = {
   collisions: true,
   deaths: true,
   dmgNumbers: true,
-  grid: IS_TOUCH ? false : true,
+  grid: true,
   bob: true,
   color: PLAYER_COLORS[0],
   head: 'none',
@@ -1241,7 +1241,7 @@ function viewportSize() {
 }
 
 function resize() {
-  const maxDpr = IS_TOUCH ? (inAndroidApp() ? 1.25 : 1.25) : 2;
+  const maxDpr = IS_TOUCH ? 1.5 : 2;
   const newDpr = Math.min(window.devicePixelRatio || 1, maxDpr);
   const vp = viewportSize();
   const newPr = newDpr * qualityScale;
@@ -2965,9 +2965,7 @@ class Player {
     ctx.fillStyle = 'rgba(0,0,0,0.45)';
     ctx.fill();
 
-    // Свечение рисуем только для игрока и удалённых игроков: для ботов оно почти не заметно,
-    // а drawImage с альфой дорогой на телефоне.
-    if (heatRatio > 0.1 && (this.isPlayer || this.remote)) {
+    if (heatRatio > 0.1) {
       const glowR = r + 10 + heatRatio * 25;
       const gb = Math.max(1, Math.min(5, Math.round(heatRatio * 5)));
       if (this._glowBucket !== gb) {
@@ -3021,8 +3019,8 @@ class Player {
       ctx.stroke();
     }
 
-    // Аксессуары ботов не рисуем: экономит drawImage в каждом кадре.
-    if (this.isPlayer || this.remote) drawAccessory(this, this.x, drawY, rx);
+    // Радиус со сжатием при ударе: аксессуар сжимается вместе с фишкой.
+    drawAccessory(this, this.x, drawY, rx);
 
     const nameLift = getAccessoryTop(this.head, r) + 14;
 
@@ -4148,13 +4146,9 @@ function render() {
   const top = camY - halfH;
   const bottom = camY + halfH;
 
-  // На телефоне зоны не рисуем: охлаждение работает, но без тяжёлого drawImage
-  // большого спрайта с альфой в каждом кадре.
-  if (!MOBILE) {
-    for (const z of zones) {
-      if (z.x + z.r < left || z.x - z.r > right || z.y + z.r < top || z.y - z.r > bottom) continue;
-      z.draw();
-    }
+  for (const z of zones) {
+    if (z.x + z.r < left || z.x - z.r > right || z.y + z.r < top || z.y - z.r > bottom) continue;
+    z.draw();
   }
   for (const h of heals) {
     if (h.x + 30 < left || h.x - 30 > right || h.y + 30 < top || h.y - 30 > bottom) continue;
@@ -4440,7 +4434,7 @@ function loop(time) {
   render();
   // Мини-карте хватает 30 обновлений в секунду (на телефоне — 20).
   frameCounter++;
-  if (!MOBILE && frameCounter % MINIMAP_EVERY === 0) renderMinimap();
+  if (frameCounter % MINIMAP_EVERY === 0) renderMinimap();
   updateHUD(dt);
 }
 
