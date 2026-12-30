@@ -192,8 +192,12 @@ const YandexSDK = (() => {
     }
   }
 
+  function canShowRewardedAd() {
+    return !!(sdk && sdk.adv && sdk.adv.showRewardedVideo && !adInProgress);
+  }
+
   function showRewardedAd(onReward, onClose) {
-    if (!sdk || !sdk.adv || !sdk.adv.showRewardedVideo || adInProgress) {
+    if (!canShowRewardedAd()) {
       if (onClose) onClose();
       return;
     }
@@ -259,6 +263,7 @@ const YandexSDK = (() => {
     getLang,
     canShowFullscreenAd,
     showFullscreenAd,
+    canShowRewardedAd,
     showRewardedAd
   };
 })();

@@ -32,6 +32,53 @@ const RuStoreSDK = (() => {
     return !!getPay();
   }
 
+  // ===== Общий интерфейс площадки (как у YandexSDK) =====
+  // RuStore не требует экрана загрузки и не даёт рекламы в HTML5-игре,
+  // поэтому эти методы пустые: игра сама увидит, что рекламы нет.
+  function ready() {}
+  function gameplayStart() {}
+  function gameplayStop() {}
+
+  function getPlayerName() {
+    return '';
+  }
+
+  function loadPlayerData() {
+    return Promise.resolve(null);
+  }
+
+  function savePlayerData() {}
+  function flushPlayerData() {}
+
+  function getLang() {
+    try {
+      const l = (navigator.language || 'ru').toLowerCase();
+      return l.indexOf('en') === 0 ? 'en' : 'ru';
+    } catch (e) {
+      return 'ru';
+    }
+  }
+
+  function isAdInProgress() {
+    return false;
+  }
+
+  function canShowFullscreenAd() {
+    return false;
+  }
+
+  function showFullscreenAd(onCloseCb) {
+    if (onCloseCb) onCloseCb(false);
+  }
+
+  function canShowRewardedAd() {
+    return false;
+  }
+
+  function showRewardedAd(onReward, onClose) {
+    if (onClose) onClose();
+  }
+
   function onPause() {
     // Приложение свернули: ставим матч на паузу, звук не играет в фоне.
     if (typeof window.onAppPause === 'function') window.onAppPause();
@@ -195,6 +242,19 @@ const RuStoreSDK = (() => {
     init,
     isAvailable,
     isPayAvailable,
+    ready,
+    gameplayStart,
+    gameplayStop,
+    getPlayerName,
+    loadPlayerData,
+    savePlayerData,
+    flushPlayerData,
+    getLang,
+    isAdInProgress,
+    canShowFullscreenAd,
+    showFullscreenAd,
+    canShowRewardedAd,
+    showRewardedAd,
     getProducts,
     getPurchases,
     getPurchase,

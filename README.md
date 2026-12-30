@@ -16,8 +16,9 @@ index.html        разметка экранов (меню, игра, пауз�
 css/style.css     все стили, включая мобильную вёрстку и снег
 js/i18n.js        переводы интерфейса: русский и английский
 js/nickname.js    проверка ника: только русские или английские буквы, фильтр мата
-js/yandex.js      интеграция с SDK Яндекс Игр (загрузка, геймплей, реклама)
+js/yandex.js      интеграция с Яндекс Играми (загрузка, геймплей, реклама, облако)
 js/rustore.js     интеграция с RuStore: жизнь приложения Android и платежи Pay SDK
+js/platform.js    выбор площадки: Яндекс Игры, RuStore или обычный сайт
 js/snow.js        снег для главного меню и меню паузы
 js/mobile.js      джойстик и движение пальцем по экрану
 js/multiplayer.js сеть мультиплеера, синхронизация, оверлеи
@@ -111,9 +112,31 @@ GitHub Pages умеет отдавать только статические ф�
 первое подключение после сна занимает до минуты (игра пишет «Сервер просыпается…»).
 Пока игроки в игре, ввод идёт 25 раз в секунду, и сервис не спит.
 
+## Площадки (один код для всех)
+
+Весь код игры один. Интеграции площадок лежат отдельными файлами и не
+конфликтуют:
+
+- `js/yandex.js` — Яндекс Игры;
+- `js/rustore.js` — RuStore (Android-сборка через Cordova);
+- `js/platform.js` — выбирает площадку автоматически и даёт общий набор
+  методов: `Platform.init()`, `Platform.ready()`, `Platform.gameplayStart()`,
+  `Platform.gameplayStop()`, `Platform.getPlayerName()`,
+  `Platform.loadPlayerData()`, `Platform.savePlayerData()`,
+  `Platform.showFullscreenAd()`, `Platform.showRewardedAd()`, `Platform.id()`.
+
+`game.js` и `multiplayer.js` обращаются только к `Platform`, а не к SDK
+напрямую. Если открыть игру как обычный сайт, работает пустой веб-адаптер:
+без рекламы и облака, возрождение сразу бесплатное.
+
+Чтобы добавить новую площадку (GetApps, VK Игры, Одноклассники): создать
+`js/новая.js` с теми же методами, что у `YandexSDK`, подключить его в
+`index.html` до `js/platform.js` и добавить одну строку в `PLATFORMS`
+в `js/platform.js`. Остальной код менять не нужно.
+
 ## Яндекс Игры
 
-В игре уже есть:
+В `js/yandex.js` уже есть:
 
 - скрипт `https://yandex.ru/games/sdk/v2`;
 - `LoadingAPI.ready()` после загрузки игры;
@@ -121,7 +144,8 @@ GitHub Pages умеет отдавать только статические ф�
 - полноэкранная реклама между матчами: после каждых 3 сыгранных матчей;
 - реклама за возрождение (`showRewardedVideo`);
 - обработка `game_api_pause`;
-- ник игрока из профиля Яндекса.
+- ник игрока из профиля Яндекса;
+- облачное хранение настроек в профиле игрока.
 
 Что нужно сделать в консоли разработчика Яндекс Игр:
 
@@ -136,7 +160,8 @@ GitHub Pages умеет отдавать только статические ф�
 
 RuStore принимает игры как Android-приложение (APK/AAB). Веб-игру для этого
 упаковывают через Cordova — так же, как HTML5-игры из Construct. Официальный
-плагин RuStore для HTML5-игр — `ru.rustore.pay` (платежи Pay SDK).
+плагин RuStore для HTML5-игр — `ru.rustore.pay` (платежи Pay SDK). Сейчас
+внутриигровых покупок нет, поэтому для первой публикации плагин не обязателен.
 
 Что уже есть в коде (`js/rustore.js`):
 
@@ -161,13 +186,13 @@ RuStore принимает игры как Android-приложение (APK/AAB
    `<preference name="Fullscreen" value="true" />`.
 5. В `index.html` сборки должен быть `<script src="cordova.js"></script>`
    (в репозитории он подключается автоматически только на Android).
-6. Скачать плагин `ru.rustore.pay.zip` из релизов на GitFlic и добавить его:
-   `cordova plugin add /путь/к/плагину/ru.rustore.pay`.
-7. В `ru.rustore.pay/src/android/res/values/rustore_pay_strings.xml` вписать
+6. Если нужны платежи: скачать плагин `ru.rustore.pay.zip` из релизов на
+   GitFlic, добавить `cordova plugin add /путь/к/плагину/ru.rustore.pay`.
+   В `ru.rustore.pay/src/android/res/values/rustore_pay_strings.xml` вписать
    `rustore_PayClientSettings_consoleApplicationId` (ID приложения из RuStore
    Консоль), `internalConfigKey` = `construct`, `deeplinkScheme` = своя схема.
-8. Товары создать в RuStore Консоль → Монетизация, их ID вписать в `PRODUCT_IDS`.
-9. Собрать подписанный APK/AAB (`cordova build android --release`) и загрузить
+   Товары создать в RuStore Консоль → Монетизация, их ID вписать в `PRODUCT_IDS`.
+7. Собрать подписанный APK/AAB (`cordova build android --release`) и загрузить
    в RuStore Консоль. Package Name и подпись должны совпадать с приложением
    в консоли.
 

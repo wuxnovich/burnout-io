@@ -250,7 +250,7 @@
         paused = false;
         const pause = $('pauseModal');
         if (pause) pause.classList.remove('show');
-        YandexSDK.gameplayStop();
+        Platform.gameplayStop();
         showStatus('lost');
       } else if (S.statusMode !== 'error' && S.statusMode !== 'roomfull') {
         showStatus('error');
@@ -345,7 +345,7 @@
     const menu = $('mainMenu');
     if (menu) menu.classList.add('hidden');
     updateSnow();
-    YandexSDK.gameplayStart();
+    Platform.gameplayStart();
     if (typeof syncBackGuard === 'function') syncBackGuard();
     startLoop();
   }

@@ -417,11 +417,9 @@ function writeStoredSettings() {
 function saveSettings() {
   settings.updatedAt = Date.now();
   writeStoredSettings();
-  // Запасное хранилище: данные игрока в Яндекс Играх. Нужно, если браузер
-  // запрещает localStorage внутри рамки игры или очищает его.
-  if (window.YandexSDK && typeof YandexSDK.savePlayerData === 'function') {
-    YandexSDK.savePlayerData({ settings });
-  }
+  // Запасное хранилище: облако площадки (профиль игрока в Яндекс Играх).
+  // Нужно, если браузер запрещает localStorage внутри рамки игры или очищает его.
+  Platform.savePlayerData({ settings });
 }
 
 // Настройки из облака Яндекс Игр: берём их, если локальных нет или они старше.
@@ -3321,7 +3319,7 @@ window.onAdOpen = function () {
   adPausedGame = running && !paused && !gameEnded;
   if (adPausedGame) paused = true;
   muteAudio();
-  YandexSDK.gameplayStop();
+  Platform.gameplayStop();
 };
 
 window.onAdClose = function () {
@@ -3329,7 +3327,7 @@ window.onAdClose = function () {
   if (adPausedGame) {
     paused = false;
     lastTime = performance.now();
-    YandexSDK.gameplayStart();
+    Platform.gameplayStart();
   }
   adPausedGame = false;
 };
@@ -3428,7 +3426,7 @@ function initGame() {
   document.getElementById('settingsModal').classList.remove('show');
   document.getElementById('rulesModal').classList.remove('show');
   updateSnow();
-  YandexSDK.gameplayStart();
+  Platform.gameplayStart();
   syncBackGuard();
 }
 
@@ -3436,26 +3434,26 @@ function initGame() {
 // если предыдущий ролик уже закрыт.
 function continueAfterAd(cb) {
   if (gameStartingWithAd) return;
-  if (!YandexSDK.isAvailable() || gamesSinceAd < AD_EVERY_GAMES) {
+  if (!Platform.canShowFullscreenAd() || gamesSinceAd < AD_EVERY_GAMES) {
     cb();
     return;
   }
   gameStartingWithAd = true;
   gamesSinceAd = 0;
-  YandexSDK.showFullscreenAd(() => {
+  Platform.showFullscreenAd(() => {
     gameStartingWithAd = false;
     cb();
   });
 }
 
 function restartGame() {
-  if (gameStartingWithAd || YandexSDK.isAdInProgress()) return;
+  if (gameStartingWithAd || Platform.isAdInProgress()) return;
   if (!player) {
     startFromMenu();
     return;
   }
   initAudio();
-  YandexSDK.gameplayStop();
+  Platform.gameplayStop();
   const go = () => {
     // Если игрок за время рекламы вышел в меню, матч не запускаем.
     if (!document.getElementById('mainMenu').classList.contains('hidden')) return;
@@ -3512,7 +3510,7 @@ function startFromMenu() {
   const nick = readNickFromMenu();
   if (nick === null) return;
 
-  if (gameStartingWithAd || YandexSDK.isAdInProgress()) return;
+  if (gameStartingWithAd || Platform.isAdInProgress()) return;
   continueAfterAd(() => {
     document.getElementById('mainMenu').classList.add('hidden');
     document.getElementById('ingameSettingsIcon').style.display = 'flex';
@@ -3520,7 +3518,7 @@ function startFromMenu() {
     updateSnow();
     lastTime = performance.now();
     startLoop();
-    YandexSDK.ready();
+    Platform.ready();
   });
 }
 
@@ -3776,7 +3774,7 @@ function openPauseMenu() {
   if (window.Multiplayer && Multiplayer.active) Multiplayer.sendNeutralInput();
   paused = true;
   document.getElementById('pauseModal').classList.add('show');
-  YandexSDK.gameplayStop();
+  Platform.gameplayStop();
   updateSnow();
   syncBackGuard();
 }
@@ -3785,7 +3783,7 @@ function closePauseMenu() {
   paused = false;
   document.getElementById('pauseModal').classList.remove('show');
   lastTime = performance.now();
-  YandexSDK.gameplayStart();
+  Platform.gameplayStart();
   updateSnow();
   syncBackGuard();
 }
@@ -3796,7 +3794,7 @@ function exitToMainMenu() {
   paused = false;
   running = false;
   gameEnded = true;
-  if (wasRunning) YandexSDK.gameplayStop();
+  if (wasRunning) Platform.gameplayStop();
   document.getElementById('pauseModal').classList.remove('show');
   document.getElementById('settingsModal').classList.remove('show');
   document.getElementById('cosmeticsModal').classList.remove('show');
@@ -3871,19 +3869,20 @@ function grantRevive() {
   document.getElementById('resultModal').classList.remove('show');
   document.getElementById('mainMenu').classList.add('hidden');
   document.getElementById('ingameSettingsIcon').style.display = 'flex';
-  YandexSDK.gameplayStart();
+  Platform.gameplayStart();
   lastTime = performance.now();
   startLoop();
   syncBackGuard();
 }
 
 function tryReviveWithAd() {
-  if (reviveUsed || gameStartingWithAd || YandexSDK.isAdInProgress()) return;
+  if (reviveUsed || gameStartingWithAd || Platform.isAdInProgress()) return;
   const btn = document.getElementById('btnRevive');
   if (btn) btn.disabled = true;
   const done = () => { if (btn) btn.disabled = false; };
-  if (!YandexSDK.isAvailable()) { grantRevive(); done(); return; }
-  YandexSDK.showRewardedAd(grantRevive, done);
+  // Если рекламы на площадке нет (сайт, RuStore), возрождение сразу бесплатное.
+  if (!Platform.canShowRewardedAd()) { grantRevive(); done(); return; }
+  Platform.showRewardedAd(grantRevive, done);
 }
 
 // ===== Завершение игры =====
@@ -3896,7 +3895,7 @@ function endGame(killer) {
   document.getElementById('settingsModal').classList.remove('show');
   document.getElementById('rulesModal').classList.remove('show');
   updateSnow();
-  YandexSDK.gameplayStop();
+  Platform.gameplayStop();
 
   const survival = (performance.now() - gameStartTime) / 1000;
   const modal = document.getElementById('resultModal');
@@ -4416,29 +4415,23 @@ document.getElementById('nickInput').addEventListener('input', e => {
 
 updateSnow();
 
-// SDK: инициализация, затем сообщаем Яндексу, что игра готова.
-YandexSDK.init().then(() => {
-  YandexSDK.ready();
+// Площадка (Яндекс Игры, RuStore или обычный сайт) выбирается в js/platform.js.
+// Здесь только общий код: он одинаков для всех площадок.
+Platform.init().then(() => {
+  Platform.ready();
   if (!savedNick) {
-    const name = YandexSDK.getPlayerName();
+    const name = Platform.getPlayerName();
     if (name) document.getElementById('nickInput').value = name.slice(0, 14);
   }
-  if (typeof YandexSDK.loadPlayerData === 'function') {
-    YandexSDK.loadPlayerData(['settings']).then(data => {
-      if (data && data.settings) applyCloudSettings(data.settings);
-    }).catch(() => {});
-  }
+  Platform.loadPlayerData(['settings']).then(data => {
+    if (data && data.settings) applyCloudSettings(data.settings);
+  }).catch(() => {});
 });
 
-window.addEventListener('pointerdown', () => { YandexSDK.init().then(() => YandexSDK.ready()); }, { once: true });
-window.addEventListener('keydown', () => { YandexSDK.init().then(() => YandexSDK.ready()); }, { once: true });
+window.addEventListener('pointerdown', () => { Platform.init().then(() => Platform.ready()); }, { once: true });
+window.addEventListener('keydown', () => { Platform.init().then(() => Platform.ready()); }, { once: true });
 
-// RuStore: в браузере Cordova нет, init() сразу завершается и ничего не делает.
-if (window.RuStoreSDK) RuStoreSDK.init();
-
-// Перед закрытием страницы сразу отправляем настройки в профиль Яндекс Игр.
+// Перед закрытием страницы сразу отправляем настройки в облако площадки.
 window.addEventListener('pagehide', () => {
-  if (window.YandexSDK && typeof YandexSDK.flushPlayerData === 'function') {
-    YandexSDK.flushPlayerData();
-  }
+  Platform.flushPlayerData();
 });
