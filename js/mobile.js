@@ -108,7 +108,7 @@
   function isUiTarget(el) {
     return !!(el && el.closest && el.closest(
       '#dashBtn, #joystick, #ingameSettingsIcon, #mainMenu, #pauseModal, ' +
-      '#settingsModal, #rulesModal, #resultModal, #cosmeticsModal, #rotateOverlay'
+      '#settingsModal, #rulesModal, #resultModal, #cosmeticsModal, #mpRegionModal, #rotateOverlay'
     ));
   }
 

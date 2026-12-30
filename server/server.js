@@ -1,11 +1,14 @@
 // ===== Сервер мультиплеера Burnout.io =====
-// Одна общая арена. Сервер сам считает движение, нагрев, бой и возрождение,
-// а клиентам рассылает состояние 15 раз в секунду. Правила совпадают с js/game.js.
+// На одном сервере 10 комнат, в каждой до 30 игроков. У каждой комнаты своя
+// арена, зоны, аптечки и игроки. Сервер сам считает движение, нагрев, бой и
+// возрождение, а клиентам рассылает состояние 15 раз в секунду.
+// Правила совпадают с js/game.js.
 
 const http = require('http');
 const { WebSocketServer } = require('ws');
 
 const PORT = process.env.PORT || 8080;
+const SERVER_REGION = process.env.SERVER_REGION || 'eu';
 
 // ===== Правила игры (как в js/game.js) =====
 const TICK_RATE = 30;
@@ -32,12 +35,14 @@ const HEAL_RADIUS = 12;
 const HEAL_PERCENT = 0.25;
 const HEAL_RESPAWN_TIME = 5.5;
 
-// ===== Арена =====
+// ===== Арена и комнаты =====
 const ARENA_RADIUS = 3600;
 const ZONE_COUNT = 30;
 const HEAL_COUNT = 60;
 const RESPAWN_TIME = 3;
-const MAX_PLAYERS = 16;
+const ROOM_COUNT = 10;
+const MAX_PLAYERS_PER_ROOM = 30;
+const MAX_PLAYERS = ROOM_COUNT * MAX_PLAYERS_PER_ROOM;
 
 const ALLOWED_HEADS = [
   'none', 'hat', 'glasses', 'crown', 'halo', 'ears', 'horns', 'antenna', 'spikes',
@@ -65,22 +70,45 @@ function randomPointInDisk(radius) {
   return { x: Math.cos(angle) * r, y: Math.sin(angle) * r };
 }
 
-// ===== Мир =====
-const zones = [];
-for (let i = 0; i < ZONE_COUNT; i++) {
-  const pt = randomPointInDisk(ARENA_RADIUS - 300);
-  zones.push({ x: pt.x, y: pt.y, r: ZONE_RADIUS });
+// ===== Комнаты =====
+function createRoom(id) {
+  const room = {
+    id,
+    players: new Map(),
+    zones: [],
+    heals: [],
+    tickCounter: 0
+  };
+  for (let i = 0; i < ZONE_COUNT; i++) {
+    const pt = randomPointInDisk(ARENA_RADIUS - 300);
+    room.zones.push({ x: pt.x, y: pt.y, r: ZONE_RADIUS });
+  }
+  for (let i = 0; i < HEAL_COUNT; i++) {
+    const pt = randomPointInDisk(ARENA_RADIUS - 120);
+    room.heals.push({ x: pt.x, y: pt.y, timer: 0 });
+  }
+  return room;
 }
 
-const heals = [];
-for (let i = 0; i < HEAL_COUNT; i++) {
-  const pt = randomPointInDisk(ARENA_RADIUS - 120);
-  heals.push({ x: pt.x, y: pt.y, timer: 0 });
-}
+const rooms = [];
+for (let i = 1; i <= ROOM_COUNT; i++) rooms.push(createRoom(i));
 
-// ===== Игроки =====
-const players = new Map();
 let nextId = 1;
+
+// Сначала заполняем первую комнату до 30 человек, потом следующую.
+// Если игрок сам попросил комнату (msg.room), пробуем её.
+function pickRoom(requested, ws) {
+  const want = Number(requested);
+  if (Number.isInteger(want) && want >= 1 && want <= ROOM_COUNT) {
+    const room = rooms[want - 1];
+    if (room.players.size < MAX_PLAYERS_PER_ROOM) return room;
+    return null;
+  }
+  for (const room of rooms) {
+    if (room.players.size < MAX_PLAYERS_PER_ROOM) return room;
+  }
+  return null;
+}
 
 function cleanName(raw) {
   const s = String(raw == null ? '' : raw)
@@ -98,11 +126,11 @@ function cleanFromList(raw, list, fallback) {
   return list.indexOf(raw) !== -1 ? raw : fallback;
 }
 
-function spawnPoint() {
+function spawnPoint(room) {
   for (let attempt = 0; attempt < 20; attempt++) {
     const pt = randomPointInDisk(ARENA_RADIUS * 0.72);
     let ok = true;
-    for (const p of players.values()) {
+    for (const p of room.players.values()) {
       if (!p.dead && dist2(pt.x, pt.y, p.x, p.y) < 300 * 300) { ok = false; break; }
     }
     if (ok) return pt;
@@ -137,20 +165,20 @@ function send(ws, obj) {
   try { ws.send(JSON.stringify(obj)); } catch (e) {}
 }
 
-function broadcast(obj) {
+function broadcast(room, obj) {
   const data = JSON.stringify(obj);
-  for (const p of players.values()) {
+  for (const p of room.players.values()) {
     if (p.ws.readyState !== 1) continue;
     try { p.ws.send(data); } catch (e) {}
   }
 }
 
-function broadcastState() {
-  broadcast({ t: 'state', p: [...players.values()].map(stateOf) });
+function broadcastState(room) {
+  broadcast(room, { t: 'state', p: [...room.players.values()].map(stateOf) });
 }
 
-function respawn(p) {
-  const pt = spawnPoint();
+function respawn(room, p) {
+  const pt = spawnPoint(room);
   p.x = pt.x;
   p.y = pt.y;
   p.vx = 0;
@@ -165,7 +193,7 @@ function respawn(p) {
   p.lastAttacker = null;
 }
 
-function killPlayer(p, killer, cause) {
+function killPlayer(room, p, killer, cause) {
   p.dead = true;
   p.hp = 0;
   p.deaths++;
@@ -175,7 +203,7 @@ function killPlayer(p, killer, cause) {
   p.dashTimer = 0;
   p.invuln = 0;
   p.lastAttacker = null;
-  broadcast({
+  broadcast(room, {
     t: 'death',
     cause,
     v: { i: p.id, n: p.name, c: p.color, x: round(p.x), y: round(p.y) },
@@ -183,9 +211,12 @@ function killPlayer(p, killer, cause) {
   });
 }
 
-// ===== Логика тика =====
-function tick() {
+// ===== Логика тика комнаты =====
+function tickRoom(room) {
   const dt = DT;
+  const zones = room.zones;
+  const heals = room.heals;
+
   for (const h of heals) {
     if (h.timer > 0) h.timer = Math.max(0, h.timer - dt);
   }
@@ -193,10 +224,10 @@ function tick() {
   const healRange = PLAYER_RADIUS + HEAL_RADIUS;
   const healRange2 = healRange * healRange;
 
-  for (const p of players.values()) {
+  for (const p of room.players.values()) {
     if (p.dead) {
       p.respawnTimer -= dt;
-      if (p.respawnTimer <= 0) respawn(p);
+      if (p.respawnTimer <= 0) respawn(room, p);
       continue;
     }
 
@@ -243,7 +274,7 @@ function tick() {
     }
 
     if (p.temp >= BURNOUT_TEMP) {
-      killPlayer(p, null, 'burnout');
+      killPlayer(room, p, null, 'burnout');
       continue;
     }
 
@@ -264,13 +295,13 @@ function tick() {
           p.hp = Math.min(MAX_HP, p.hp + (MAX_HP - p.hp) * HEAL_PERCENT);
         }
         h.timer = HEAL_RESPAWN_TIME;
-        broadcast({ t: 'heal', i });
+        broadcast(room, { t: 'heal', i });
       }
     }
   }
 
   // Столкновения: горячий ранит холодного.
-  const list = [...players.values()];
+  const list = [...room.players.values()];
   const minDist = PLAYER_RADIUS * 2;
   for (let i = 0; i < list.length; i++) {
     const a = list[i];
@@ -302,27 +333,42 @@ function tick() {
       if (colder.hp <= 0) {
         // Убийство засчитываем сразу, чтобы не потерять атакующего.
         let killer = colder.lastAttacker;
-        if (killer === colder || (killer && !players.has(killer.id))) killer = null;
+        if (killer === colder || (killer && !room.players.has(killer.id))) killer = null;
         colder.hp = 0;
         if (killer) killer.kills++;
-        killPlayer(colder, killer, 'combat');
+        killPlayer(room, colder, killer, 'combat');
         if (colder === a) { /* a мёртв, дальше пары с ним пропустятся */ }
       }
     }
   }
 
-  if (tickCounter % SEND_EVERY === 0) broadcastState();
+  if (room.tickCounter % SEND_EVERY === 0) broadcastState(room);
+  room.tickCounter++;
 }
 
 // ===== HTTP + WebSocket =====
+function totalPlayers() {
+  let n = 0;
+  for (const room of rooms) n += room.players.size;
+  return n;
+}
+
 const httpServer = http.createServer((req, res) => {
+  let online = 0;
+  for (const room of rooms) {
+    for (const p of room.players.values()) if (!p.dead) online++;
+  }
   res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify({
     ok: true,
     name: 'burnout-io-mp',
-    players: players.size,
-    online: [...players.values()].filter(p => !p.dead).length,
-    uptime: Math.round(process.uptime())
+    region: SERVER_REGION,
+    players: totalPlayers(),
+    online,
+    uptime: Math.round(process.uptime()),
+    rooms: ROOM_COUNT,
+    maxPerRoom: MAX_PLAYERS_PER_ROOM,
+    roomList: rooms.map(room => ({ id: room.id, players: room.players.size }))
   }));
 });
 
@@ -340,15 +386,17 @@ wss.on('connection', ws => {
 
     if (msg.t === 'join') {
       if (ws.player) return;
-      if (players.size >= MAX_PLAYERS) {
+      const room = pickRoom(msg.room, ws);
+      if (!room) {
         send(ws, { t: 'error', code: 'full' });
         try { ws.close(); } catch (e) {}
         return;
       }
-      const pt = spawnPoint();
+      const pt = spawnPoint(room);
       const p = {
         id: nextId++,
         ws,
+        room,
         name: cleanName(msg.name),
         color: cleanColor(msg.color),
         head: cleanFromList(msg.head, ALLOWED_HEADS, 'none'),
@@ -371,16 +419,19 @@ wss.on('connection', ws => {
         input: { mx: 0, my: 0, dash: false }
       };
       ws.player = p;
-      players.set(p.id, p);
+      room.players.set(p.id, p);
       send(ws, {
         t: 'welcome',
         id: p.id,
+        room: room.id,
+        rooms: ROOM_COUNT,
+        roomPlayers: room.players.size,
         world: {
           r: ARENA_RADIUS,
-          zones: zones.map(z => [round(z.x), round(z.y)]),
-          heals: heals.map(h => [round(h.x), round(h.y), round(h.timer, 2)])
+          zones: room.zones.map(z => [round(z.x), round(z.y)]),
+          heals: room.heals.map(h => [round(h.x), round(h.y), round(h.timer, 2)])
         },
-        p: [...players.values()].map(stateOf)
+        p: [...room.players.values()].map(stateOf)
       });
       return;
     }
@@ -406,8 +457,9 @@ wss.on('connection', ws => {
   ws.on('close', () => {
     const p = ws.player;
     if (!p) return;
-    players.delete(p.id);
-    broadcast({ t: 'left', id: p.id, n: p.name });
+    const room = p.room;
+    room.players.delete(p.id);
+    broadcast(room, { t: 'left', id: p.id, n: p.name });
   });
 
   ws.on('error', () => {});
@@ -422,12 +474,12 @@ setInterval(() => {
   }
 }, 25000);
 
-let tickCounter = 0;
 setInterval(() => {
-  tickCounter++;
-  tick();
+  for (const room of rooms) {
+    if (room.players.size > 0) tickRoom(room);
+  }
 }, 1000 / TICK_RATE);
 
 httpServer.listen(PORT, '0.0.0.0', () => {
-  console.log(`Burnout.io multiplayer server on port ${PORT}`);
+  console.log(`Burnout.io multiplayer server on port ${PORT} (${ROOM_COUNT} rooms x ${MAX_PLAYERS_PER_ROOM})`);
 });

@@ -7,6 +7,18 @@
   // Можно переопределить без правки кода: ?mp=wss://адрес или
   // localStorage.setItem('burnout_mp_url', 'wss://адрес').
   const DEFAULT_SERVER = 'wss://burnout-io-mp.onrender.com';
+  // Сервера по регионам. Пустой url — сервер в этом регионе ещё не развёрнут:
+  // кнопка показывается с пометкой «скоро». Чтобы включить регион, впишите сюда
+  // адрес WebSocket, например wss://имя.containerapps.ru.
+  const REGIONS = [
+    { id: 'eu', key: 'regionEu', url: DEFAULT_SERVER },
+    { id: 'ru', key: 'regionRu', url: '' },
+    { id: 'asia', key: 'regionAsia', url: '' },
+    { id: 'na', key: 'regionNa', url: '' },
+    { id: 'sa', key: 'regionSa', url: '' },
+    { id: 'au', key: 'regionAu', url: '' }
+  ];
+  const REGION_STORAGE_KEY = 'burnout_mp_region';
   const INPUT_INTERVAL = 40; // мс, 25 пакетов в секунду
   const ARENA_RADIUS = 3600;
 
@@ -15,6 +27,9 @@
     id: null,
     active: false,
     opts: null,
+    region: 'eu',
+    room: 0,
+    rooms: 0,
     remotes: new Map(),
     lastInputAt: 0,
     lastDashSent: false,
@@ -35,7 +50,12 @@
     return window.I18N ? I18N.t(key, vars) : key;
   }
 
-  function serverUrl() {
+  function regionUrl(regionId) {
+    const r = REGIONS.find(x => x.id === regionId);
+    return r && r.url ? r.url : '';
+  }
+
+  function serverUrl(regionId) {
     try {
       if (window.BURNOUT_MP_URL) return window.BURNOUT_MP_URL;
       const q = new URLSearchParams(location.search).get('mp');
@@ -48,7 +68,7 @@
     if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
       return 'ws://localhost:8080';
     }
-    return DEFAULT_SERVER;
+    return regionUrl(regionId) || DEFAULT_SERVER;
   }
 
   function send(obj) {
@@ -93,7 +113,9 @@
     }
     if (count === S.onlineShown) return;
     S.onlineShown = count;
-    el.textContent = tr('mpOnline', { n: count });
+    let text = tr('mpOnline', { n: count });
+    if (S.room) text = tr('mpRoom', { n: S.room }) + ' · ' + text;
+    el.textContent = text;
     el.classList.add('show');
   }
 
@@ -122,6 +144,10 @@
   function start(opts) {
     disconnect();
     S.opts = opts;
+    S.region = opts.region && regionUrl(opts.region) ? opts.region : 'eu';
+    try { localStorage.setItem(REGION_STORAGE_KEY, S.region); } catch (e) {}
+    S.room = 0;
+    S.rooms = 0;
     S.id = null;
     S.active = false;
     S.remotes.clear();
@@ -145,7 +171,7 @@
   }
 
   function connect() {
-    const url = serverUrl();
+    const url = serverUrl(S.region);
     let ws;
     try {
       ws = new WebSocket(url);
@@ -231,6 +257,7 @@
     S.id = null;
     S.statusMode = null;
     S.lastDashSent = false;
+    S.room = 0;
     S.remotes.clear();
     if (ws) {
       try { ws.close(1000); } catch (e) {}
@@ -262,6 +289,9 @@
     S.lastHitSoundAt = 0;
     S.lastRemoteDashSoundAt = 0;
     S.lastSelf = false;
+
+    S.room = msg.room || 1;
+    S.rooms = msg.rooms || 1;
 
     const w = msg.world || {};
     zones = (w.zones || []).map(z => new CoolZone(z[0], z[1]));
@@ -560,8 +590,11 @@
     frame,
     sendNeutralInput,
     onLanguageChanged,
+    regions: REGIONS.map(r => ({ id: r.id, key: r.key, available: !!r.url })),
     get active() { return S.active; },
     get id() { return S.id; },
+    get region() { return S.region; },
+    get room() { return S.room; },
     get arenaRadius() { return ARENA_RADIUS; }
   };
 })();

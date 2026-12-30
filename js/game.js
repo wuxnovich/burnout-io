@@ -418,9 +418,11 @@ function applySettingsToUI() {
 
 // Косметика: вкладки — голова, шлейф и эффект рывка.
 const COS_TABS = ['head', 'trail', 'dash'];
+let currentCosTab = 'head';
 
 function switchCosTab(tab) {
   const active = COS_TABS.indexOf(tab) === -1 ? 'head' : tab;
+  currentCosTab = active;
   COS_TABS.forEach(kind => {
     const pane = document.getElementById('cosPane' + kind[0].toUpperCase() + kind.slice(1));
     if (pane) pane.hidden = kind !== active;
@@ -487,59 +489,260 @@ function initColorPicker() {
   });
 }
 
+// ===== Косметика: карусель-барабан =====
+// Карточки расположены на вертикальном барабане. Их можно листать свайпом
+// вверх-вниз, колесом мыши, стрелками на экране и клавиатуре или нажатием
+// на соседнюю карточку. Центральная карточка становится выбранной.
+const COS_KINDS = {
+  head: { items: HEAD_ITEMS, labels: HEAD_LABEL_KEYS, cls: 'head-btn' },
+  trail: { items: TRAILS, labels: TRAIL_LABEL_KEYS, cls: 'trail-btn' },
+  dash: { items: DASHES, labels: DASH_LABEL_KEYS, cls: 'dash-btn' }
+};
+const COS_CAROUSELS = {};
+let cosDrag = null;
+let lastCosSoundAt = 0;
+
+function setCosmeticValue(kind, item) {
+  if (settings[kind] === item) return;
+  settings[kind] = item;
+  saveSettings();
+  applySettingsToUI();
+  const now = performance.now();
+  if (now - lastCosSoundAt > 55) {
+    lastCosSoundAt = now;
+    playUiClickSound();
+  }
+}
+
+function buildCosCarousel(kind) {
+  const conf = COS_KINDS[kind];
+  const holder = document.getElementById(kind + 'Picker');
+  if (!holder || !conf) return null;
+
+  holder.innerHTML = '';
+  const n = conf.items.length;
+  const state = {
+    kind,
+    holder,
+    n,
+    pos: Math.max(0, conf.items.indexOf(settings[kind])),
+    target: 0,
+    selected: -1,
+    raf: 0,
+    items: [],
+    dragging: false,
+    moved: false,
+    suppressClick: 0,
+    dragStartY: 0,
+    dragStartPos: 0,
+    dragLastY: 0,
+    dragLastT: 0,
+    dragVel: 0,
+    wheelAcc: 0,
+    wheelAt: 0,
+    stepPx: 46
+  };
+  state.target = state.pos;
+
+  const up = document.createElement('button');
+  up.type = 'button';
+  up.className = 'cos-step cos-step-up';
+  up.setAttribute('aria-label', t('cosPrev'));
+  up.textContent = '▲';
+  up.addEventListener('click', () => state.step(-1));
+
+  const down = document.createElement('button');
+  down.type = 'button';
+  down.className = 'cos-step cos-step-down';
+  down.setAttribute('aria-label', t('cosNext'));
+  down.textContent = '▼';
+  down.addEventListener('click', () => state.step(1));
+
+  const drum = document.createElement('div');
+  drum.className = 'cos-drum';
+
+  const count = document.createElement('div');
+  count.className = 'cos-count';
+
+  holder.appendChild(up);
+  holder.appendChild(down);
+  holder.appendChild(count);
+  holder.appendChild(drum);
+
+  state.nearest = function () {
+    return ((Math.round(state.pos) % n) + n) % n;
+  };
+
+  state.deltaOf = function (i) {
+    let d = i - state.pos;
+    d = ((d % n) + n) % n;
+    if (d > n / 2) d -= n;
+    return d;
+  };
+
+  state.layout = function () {
+    const style = getComputedStyle(holder);
+    const radius = parseFloat(style.getPropertyValue('--cos-radius')) || 90;
+    const angleStep = (parseFloat(style.getPropertyValue('--cos-angle')) || 30) * Math.PI / 180;
+    state.stepPx = parseFloat(style.getPropertyValue('--cos-drag-step')) || 46;
+    state.items.forEach((el, i) => {
+      const d = state.deltaOf(i);
+      const ad = Math.abs(d);
+      if (ad > 1.98) {
+        el.style.visibility = 'hidden';
+        el.style.pointerEvents = 'none';
+        return;
+      }
+      const a = d * angleStep;
+      const y = Math.sin(a) * radius;
+      const z = (Math.cos(a) - 1) * radius;
+      const scale = 1.08 - Math.min(ad, 2) * 0.1;
+      const opacity = ad <= 0.5 ? 1 : Math.max(0.2, 1 - (ad - 0.5) * 0.42);
+      el.style.visibility = 'visible';
+      el.style.pointerEvents = '';
+      el.style.opacity = String(opacity);
+      el.style.zIndex = String(100 - Math.round(ad * 10));
+      el.style.transform = 'translate(-50%, -50%) translateY(' + y.toFixed(1) + 'px) translateZ(' +
+        z.toFixed(1) + 'px) rotateX(' + (-a).toFixed(3) + 'rad) scale(' + scale.toFixed(3) + ')';
+    });
+  };
+
+  state.applySelection = function (force) {
+    state.layout();
+    const idx = state.nearest();
+    if (!force && idx === state.selected) return;
+    state.selected = idx;
+    count.textContent = (idx + 1) + ' / ' + n;
+    setCosmeticValue(kind, conf.items[idx]);
+  };
+
+  state.tick = function () {
+    state.raf = 0;
+    if (state.dragging) return;
+    const diff = state.target - state.pos;
+    if (Math.abs(diff) < 0.003) {
+      state.pos = state.target;
+      state.applySelection();
+      return;
+    }
+    state.pos += diff * 0.24;
+    state.applySelection();
+    state.raf = requestAnimationFrame(state.tick);
+  };
+
+  state.animate = function () {
+    if (!state.raf) state.raf = requestAnimationFrame(state.tick);
+  };
+
+  state.goTo = function (index) {
+    let delta = index - state.target;
+    delta = ((delta % n) + n) % n;
+    if (delta > n / 2) delta -= n;
+    state.target += delta;
+    state.animate();
+  };
+
+  state.step = function (dir) {
+    state.target = Math.round(state.target) + dir;
+    state.animate();
+  };
+
+  conf.items.forEach((item, idx) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'cos-item ' + conf.cls;
+    btn.dataset[kind] = item;
+    btn.innerHTML = cosItemHTML(item, t(conf.labels[item]));
+    btn.addEventListener('click', () => {
+      if (performance.now() < state.suppressClick) return;
+      if (idx === state.nearest()) {
+        playUiClickSound();
+        return;
+      }
+      state.goTo(idx);
+    });
+    drum.appendChild(btn);
+    state.items.push(btn);
+  });
+
+  holder.addEventListener('wheel', e => {
+    e.preventDefault();
+    const now = performance.now();
+    if (now - state.wheelAt > 240) state.wheelAcc = 0;
+    state.wheelAcc += e.deltaY;
+    if (Math.abs(state.wheelAcc) < 16) return;
+    if (now - state.wheelAt < 45) return;
+    state.wheelAt = now;
+    const dir = state.wheelAcc > 0 ? 1 : -1;
+    state.wheelAcc = 0;
+    state.step(dir);
+  }, { passive: false });
+
+  holder.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (state.raf) { cancelAnimationFrame(state.raf); state.raf = 0; }
+    state.dragging = true;
+    state.moved = false;
+    state.target = state.pos;
+    state.dragStartY = e.clientY;
+    state.dragStartPos = state.pos;
+    state.dragLastY = e.clientY;
+    state.dragLastT = performance.now();
+    state.dragVel = 0;
+    cosDrag = { state, id: e.pointerId };
+  });
+
+  state.applySelection(true);
+  return state;
+}
+
+window.addEventListener('pointermove', e => {
+  if (!cosDrag || cosDrag.id !== e.pointerId) return;
+  const st = cosDrag.state;
+  if (!st.dragging) return;
+  const dy = e.clientY - st.dragStartY;
+  if (Math.abs(dy) > 6) st.moved = true;
+  const px = st.stepPx || 46;
+  st.pos = st.dragStartPos - dy / px;
+  const now = performance.now();
+  const dtm = now - st.dragLastT;
+  if (dtm > 0) st.dragVel = (st.dragLastY - e.clientY) / dtm / px;
+  st.dragLastY = e.clientY;
+  st.dragLastT = now;
+  st.applySelection();
+});
+
+function endCosDrag(e) {
+  if (!cosDrag || cosDrag.id !== e.pointerId) return;
+  const st = cosDrag.state;
+  cosDrag = null;
+  if (!st.dragging) return;
+  st.dragging = false;
+  if (st.moved) st.suppressClick = performance.now() + 120;
+  const glide = Math.max(-2.5, Math.min(2.5, st.dragVel * 110));
+  st.target = Math.round(st.pos + glide);
+  st.animate();
+}
+window.addEventListener('pointerup', endCosDrag);
+window.addEventListener('pointercancel', endCosDrag);
+
+window.addEventListener('resize', () => {
+  COS_TABS.forEach(kind => {
+    const st = COS_CAROUSELS[kind];
+    if (st) st.layout();
+  });
+});
+
+function cosCarouselStep(dir) {
+  const st = COS_CAROUSELS[currentCosTab];
+  if (st) st.step(dir);
+}
+
 function initCosmeticsPickers() {
-  const headPicker = document.getElementById('headPicker');
-  if (headPicker) {
-    headPicker.innerHTML = '';
-    HEAD_ITEMS.forEach(item => {
-      const btn = document.createElement('button');
-      btn.className = 'cos-item head-btn';
-      btn.dataset.head = item;
-      btn.innerHTML = cosItemHTML(item, t(HEAD_LABEL_KEYS[item]));
-      if (item === settings.head) btn.classList.add('selected');
-      btn.onclick = () => {
-        settings.head = item;
-        saveSettings();
-        applySettingsToUI();
-      };
-      headPicker.appendChild(btn);
-    });
-  }
-  const trailPicker = document.getElementById('trailPicker');
-  if (trailPicker) {
-    trailPicker.innerHTML = '';
-    TRAILS.forEach(item => {
-      const btn = document.createElement('button');
-      btn.className = 'cos-item trail-btn';
-      btn.dataset.trail = item;
-      btn.innerHTML = cosItemHTML(item, t(TRAIL_LABEL_KEYS[item]));
-      if (item === settings.trail) btn.classList.add('selected');
-      btn.onclick = () => {
-        settings.trail = item;
-        saveSettings();
-        applySettingsToUI();
-      };
-      trailPicker.appendChild(btn);
-    });
-  }
-  const dashPicker = document.getElementById('dashPicker');
-  if (dashPicker) {
-    dashPicker.innerHTML = '';
-    DASHES.forEach(item => {
-      const btn = document.createElement('button');
-      btn.className = 'cos-item dash-btn';
-      btn.dataset.dash = item;
-      btn.innerHTML = cosItemHTML(item, t(DASH_LABEL_KEYS[item]));
-      if (item === settings.dash) btn.classList.add('selected');
-      btn.onclick = () => {
-        settings.dash = item;
-        saveSettings();
-        applySettingsToUI();
-      };
-      dashPicker.appendChild(btn);
-    });
-  }
-  switchCosTab('head');
+  COS_TABS.forEach(kind => {
+    COS_CAROUSELS[kind] = buildCosCarousel(kind);
+  });
+  switchCosTab(currentCosTab);
 }
 
 // ===== Аудио =====
@@ -896,11 +1099,25 @@ window.addEventListener('keydown', e => {
   const rulesOpen = document.getElementById('rulesModal').classList.contains('show');
   const settingsOpenNow = document.getElementById('settingsModal').classList.contains('show');
   const cosmeticsOpenNow = document.getElementById('cosmeticsModal').classList.contains('show');
+  const mpRegionOpenNow = document.getElementById('mpRegionModal').classList.contains('show');
+
+  if (mpRegionOpenNow) {
+    if (e.code === 'Escape') {
+      e.preventDefault();
+      closeMpRegionModal();
+      return;
+    }
+  }
 
   if (cosmeticsOpenNow) {
     if (e.code === 'Escape') {
       e.preventDefault();
       closeCosmetics();
+      return;
+    }
+    if (e.code === 'ArrowUp' || e.code === 'ArrowDown') {
+      e.preventDefault();
+      cosCarouselStep(e.code === 'ArrowUp' ? -1 : 1);
       return;
     }
   }
@@ -2988,22 +3205,60 @@ function startFromMenu() {
   });
 }
 
-// ===== Мультиплеер: вход из меню =====
+// ===== Мультиплеер: выбор сервера и вход из меню =====
+function renderMpRegions() {
+  const list = document.getElementById('mpRegionList');
+  if (!list || !window.Multiplayer || !Multiplayer.regions) return;
+  let saved = 'eu';
+  try { saved = localStorage.getItem('burnout_mp_region') || 'eu'; } catch (e) {}
+  list.innerHTML = '';
+  Multiplayer.regions.forEach(r => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'mp-region-btn' + (r.available ? '' : ' soon') + (r.id === saved ? ' selected' : '');
+    btn.dataset.region = r.id;
+    btn.disabled = !r.available;
+    const name = t(r.key);
+    btn.innerHTML = '<span class="mp-region-name">' + escapeHtml(name) + '</span>' +
+      (r.available ? '' : '<span class="mp-region-soon">' + escapeHtml(t('mpRegionSoon')) + '</span>');
+    btn.addEventListener('click', () => selectMpRegion(r.id));
+    list.appendChild(btn);
+  });
+}
+
 function startMultiplayerFromMenu() {
   initAudio();
   const nick = readNickFromMenu();
   if (nick === null) return;
   if (!window.Multiplayer) return;
+  renderMpRegions();
+  document.getElementById('mpRegionModal').classList.add('show');
+  syncBackGuard();
+}
+
+function closeMpRegionModal() {
+  document.getElementById('mpRegionModal').classList.remove('show');
+  syncBackGuard();
+}
+
+function selectMpRegion(id) {
+  if (!window.Multiplayer) return;
+  document.getElementById('mpRegionModal').classList.remove('show');
+  const nick = readNickFromMenu();
+  if (nick === null) return;
+  playUiClickSound();
   document.getElementById('mainMenu').classList.add('hidden');
   document.getElementById('ingameSettingsIcon').style.display = 'flex';
   document.getElementById('resultModal').classList.remove('show');
   updateSnow();
+  syncBackGuard();
   Multiplayer.start({
     name: nick,
     color: settings.color,
     head: settings.head,
     trail: settings.trail,
-    dash: settings.dash
+    dash: settings.dash,
+    region: id
   });
 }
 
@@ -3017,6 +3272,7 @@ function topModal() {
     const el = document.getElementById(id);
     return !!el && el.classList.contains('show');
   };
+  if (isOpen('mpRegionModal')) return 'mpRegion';
   if (isOpen('cosmeticsModal')) return 'cosmetics';
   if (isOpen('settingsModal')) return 'settings';
   if (isOpen('rulesModal')) return 'rules';
@@ -3026,7 +3282,8 @@ function topModal() {
 }
 
 function closeModalByKind(kind) {
-  if (kind === 'cosmetics') closeCosmetics();
+  if (kind === 'mpRegion') closeMpRegionModal();
+  else if (kind === 'cosmetics') closeCosmetics();
   else if (kind === 'settings') closeSettings();
   else if (kind === 'rules') closeRules();
   else if (kind === 'result') exitToMainMenu();
