@@ -181,10 +181,11 @@ RuStore принимает игры как Android-приложение (APK/AAB
 1. Установить Cordova и Android Studio: `npm install -g cordova`.
 2. Создать проект: `cordova create burnout-app io.burnout.game Burnout`.
 3. Скопировать `index.html`, `css`, `js` в `burnout-app/www/`.
-4. В `config.xml` указать горизонтальную ориентацию:
-   `<preference name="Orientation" value="landscape" />`.
-   Настройку `Fullscreen` не добавлять: на новых Android приложение и так
-   полноэкранное, а лишняя настройка создаёт конфликт.
+4. В `config.xml` указать горизонтальную ориентацию и полноэкранный режим:
+   `<preference name="Orientation" value="landscape" />`,
+   `<preference name="Fullscreen" value="true" />`.
+   `Fullscreen` включает immersive-режим: системные панели скрыты и не сдвигают
+   интерфейс игры.
 5. В `index.html` сборки должен быть `<script src="cordova.js"></script>`
    (в репозитории он подключается автоматически только на Android).
 6. Если нужны платежи: скачать плагин `ru.rustore.pay.zip` из релизов на
@@ -205,8 +206,8 @@ RuStore принимает игры как Android-приложение (APK/AAB
 Готовый подписанный APK лежит в папке `rustore-build/` (она в `.gitignore`,
 в репозиторий не попадает):
 
-- `Burnout.io-0.0.2.apk` — приложение для загрузки в RuStore Консоль
-  (`io.github.wuxnovich.burnoutio`, версия 0.0.2, landscape);
+- `Burnout.io-0.0.3.apk` — приложение для загрузки в RuStore Консоль
+  (`io.github.wuxnovich.burnoutio`, версия 0.0.3, landscape, fullscreen);
 - `icon-512.png` — иконка 512×512 для карточки в магазине (копия `icon.png`);
 - `burnout-release.keystore` — ключ подписи, `KEYS.txt` — пароль и отпечаток.
   Ключ и пароль нужно хранить вечно: без них нельзя выпустить обновление.
