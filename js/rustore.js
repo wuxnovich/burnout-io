@@ -14,15 +14,16 @@ const RuStoreSDK = (() => {
   let pay = null;
   let listenersAdded = false;
 
-  // Реклама (AdMob) для Android-сборки.
-  const REWARDED_AD_UNIT = 'ca-app-pub-3940256099942544/5224354917';
-  let admobInstance = null;
-  let rewardedAd = null;
+  // Реклама (Yandex Mobile Ads) для Android-сборки.
+  // Тестовый блок rewarded video; перед публикацией заменить на реальный R-M-XXXXXX-Y.
+  const REWARDED_AD_UNIT = 'demo-rewarded-yandex';
+  let yandexAds = null;
   let rewardedLoaded = false;
   let rewardedLoading = false;
   let rewardedEarned = false;
   let rewardedResolver = null;
   let adInProgress = false;
+  let yandexListenersAdded = false;
 
   function getPay() {
     if (pay) return pay;
@@ -81,81 +82,93 @@ const RuStoreSDK = (() => {
     if (onCloseCb) onCloseCb(false);
   }
 
-  function initAdMob() {
+  function getYandexAds() {
+    if (yandexAds) return yandexAds;
     try {
-      if (window.admob) admobInstance = window.admob;
-      else if (window.AdMob) admobInstance = new window.AdMob();
-    } catch (e) { admobInstance = null; }
-    if (!admobInstance) return;
+      if (window.YandexAds) yandexAds = window.YandexAds;
+      else if (window.cordova && window.cordova.plugins && window.cordova.plugins.YandexAds) yandexAds = window.cordova.plugins.YandexAds;
+    } catch (e) { yandexAds = null; }
+    return yandexAds;
+  }
+
+  function addYandexListeners() {
+    if (yandexListenersAdded) return;
+    const ya = getYandexAds();
+    if (!ya || !ya.events) return;
+    yandexListenersAdded = true;
+    const ev = ya.events.rewarded;
+    window.addEventListener(ev.loaded, () => {
+      rewardedLoaded = true;
+      rewardedLoading = false;
+    });
+    window.addEventListener(ev.failedToLoad, () => {
+      rewardedLoaded = false;
+      rewardedLoading = false;
+    });
+    window.addEventListener(ev.rewarded, () => {
+      rewardedEarned = true;
+    });
+    window.addEventListener(ev.failedToShow, () => {
+      adInProgress = false;
+      rewardedLoaded = false;
+      if (typeof rewardedResolver === 'function') {
+        const r = rewardedResolver;
+        rewardedResolver = null;
+        try { r(false); } catch (e) {}
+      }
+      if (typeof window.onAdClose === 'function') window.onAdClose();
+    });
+    window.addEventListener(ev.dismissed, () => {
+      const earned = rewardedEarned;
+      rewardedEarned = false;
+      rewardedLoaded = false;
+      adInProgress = false;
+      try { loadRewardedAd(); } catch (e) {}
+      if (typeof rewardedResolver === 'function') {
+        const r = rewardedResolver;
+        rewardedResolver = null;
+        try { r(earned); } catch (e) {}
+      }
+      if (typeof window.onAdClose === 'function') window.onAdClose();
+    });
+  }
+
+  function initYandexAds() {
+    const ya = getYandexAds();
+    if (!ya) return;
     try {
-      const p = admobInstance.start();
-      const afterStart = () => { try { createRewardedAd(); } catch (e) {} };
-      if (p && typeof p.then === 'function') p.then(afterStart).catch(afterStart);
-      else afterStart();
+      const p = ya.init({ rewardedBlockId: REWARDED_AD_UNIT });
+      const afterInit = () => {
+        try { addYandexListeners(); } catch (e) {}
+        try { loadRewardedAd(); } catch (e) {}
+      };
+      if (p && typeof p.then === 'function') p.then(afterInit).catch(afterInit);
+      else afterInit();
     } catch (e) {
-      try { createRewardedAd(); } catch (err) {}
+      try { addYandexListeners(); } catch (err) {}
+      try { loadRewardedAd(); } catch (err) {}
     }
   }
 
-  function createRewardedAd() {
-    if (!admobInstance || !admobInstance.RewardedAd) return;
-    try {
-      rewardedAd = new admobInstance.RewardedAd({ adUnitId: REWARDED_AD_UNIT });
-    } catch (e) { rewardedAd = null; return; }
-    rewardedLoaded = false;
-    rewardedLoading = false;
-    rewardedEarned = false;
-    try {
-      rewardedAd.on('load', () => { rewardedLoaded = true; rewardedLoading = false; });
-    } catch (e) {}
-    try {
-      rewardedAd.on('reward', () => { rewardedEarned = true; });
-    } catch (e) {}
-    try {
-      rewardedAd.on('dismiss', () => {
-        const earned = rewardedEarned;
-        rewardedEarned = false;
-        rewardedLoaded = false;
-        adInProgress = false;
-        try { loadRewardedAd(); } catch (e) {}
-        if (typeof rewardedResolver === 'function') {
-          const r = rewardedResolver;
-          rewardedResolver = null;
-          try { r(earned); } catch (e) {}
-        }
-        if (typeof window.onAdClose === 'function') window.onAdClose();
-      });
-    } catch (e) {}
-    try {
-      rewardedAd.on('showfail', () => {
-        adInProgress = false;
-        rewardedLoaded = false;
-        if (typeof rewardedResolver === 'function') {
-          const r = rewardedResolver;
-          rewardedResolver = null;
-          try { r(false); } catch (e) {}
-        }
-        if (typeof window.onAdClose === 'function') window.onAdClose();
-      });
-    } catch (e) {}
-    try { loadRewardedAd(); } catch (e) {}
-  }
-
   function loadRewardedAd() {
-    if (!rewardedAd || rewardedLoading || rewardedLoaded) return;
+    const ya = getYandexAds();
+    if (!ya || rewardedLoading || rewardedLoaded) return;
     rewardedLoading = true;
     try {
-      const p = rewardedAd.load();
-      if (p && typeof p.catch === 'function') p.catch(() => { rewardedLoading = false; });
+      const p = ya.loadRewardedVideo();
+      if (p && typeof p.then === 'function') {
+        p.then(() => {}).catch(() => { rewardedLoading = false; });
+      }
     } catch (e) { rewardedLoading = false; }
   }
 
   function canShowRewardedAd() {
-    return !!(rewardedAd && rewardedLoaded);
+    return !!rewardedLoaded;
   }
 
   function showRewardedAd(onReward, onClose) {
-    if (!rewardedAd || !rewardedLoaded) {
+    const ya = getYandexAds();
+    if (!ya || !rewardedLoaded) {
       if (onClose) onClose();
       return;
     }
@@ -167,8 +180,8 @@ const RuStoreSDK = (() => {
       if (onClose) onClose();
     };
     try {
-      const p = rewardedAd.show();
-      if (p && typeof p.catch === 'function') {
+      const p = ya.showRewardedVideo();
+      if (p && typeof p.then === 'function') {
         p.catch(() => {
           adInProgress = false;
           rewardedLoaded = false;
@@ -227,8 +240,8 @@ const RuStoreSDK = (() => {
           } catch (err) {}
         }, false);
         try { document.body.classList.add('in-rustore'); } catch (e) {}
-        // Инициализируем AdMob после готовности Cordova.
-        try { initAdMob(); } catch (e) {}
+        // Инициализируем Yandex Mobile Ads после готовности Cordova.
+        try { initYandexAds(); } catch (e) {}
         resolve(true);
       };
       if (document.readyState !== 'loading' && window.cordova && window.cordova.platformId) {
