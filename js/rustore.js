@@ -16,8 +16,9 @@ const RuStoreSDK = (() => {
 
   // Реклама (Yandex Mobile Ads) для Android-сборки.
   // Тестовый блок rewarded video; перед публикацией заменить на реальный R-M-XXXXXX-Y.
-  const REWARDED_AD_UNIT = 'R-M-20780985-1';
-  const INTERSTITIAL_AD_UNIT = 'R-M-20780985-2';
+  // Демо-блоки для проверки. После теста заменить на реальные R-M-20780985-1 и R-M-20780985-2.
+  const REWARDED_AD_UNIT = 'demo-rewarded-yandex';
+  const INTERSTITIAL_AD_UNIT = 'demo-interstitial-yandex';
   let yandexAds = null;
   let rewardedLoaded = false;
   let rewardedLoading = false;
