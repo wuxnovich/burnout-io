@@ -48,8 +48,7 @@ const RuStoreSDK = (() => {
   }
 
   // ===== Общий интерфейс площадки (как у YandexSDK) =====
-  // RuStore не требует экрана загрузки и не даёт рекламы в HTML5-игре,
-  // поэтому эти методы пустые: игра сама увидит, что рекламы нет.
+  // RuStore не требует экрана загрузки. Реклама идёт через Yandex Mobile Ads.
   function ready() {}
   function gameplayStart() {}
   function gameplayStop() {}
@@ -115,6 +114,7 @@ const RuStoreSDK = (() => {
     window.addEventListener(ev.failedToShow, () => {
       adInProgress = false;
       rewardedLoaded = false;
+      try { loadRewardedAd(); } catch (e) {}
       if (typeof rewardedResolver === 'function') {
         const r = rewardedResolver;
         rewardedResolver = null;
@@ -138,6 +138,7 @@ const RuStoreSDK = (() => {
 
     // Interstitial
     const iev = ya.events.interstitial;
+    if (!iev) return;
     window.addEventListener(iev.loaded, () => {
       interstitialLoaded = true;
       interstitialLoading = false;
@@ -149,6 +150,7 @@ const RuStoreSDK = (() => {
     window.addEventListener(iev.failedToShow, () => {
       adInProgress = false;
       interstitialLoaded = false;
+      try { loadInterstitialAd(); } catch (e) {}
       if (typeof interstitialResolver === 'function') {
         const r = interstitialResolver;
         interstitialResolver = null;
@@ -233,20 +235,24 @@ const RuStoreSDK = (() => {
         p.catch(() => {
           adInProgress = false;
           interstitialLoaded = false;
+          try { loadInterstitialAd(); } catch (e) {}
           if (typeof interstitialResolver === 'function') {
             const r = interstitialResolver;
             interstitialResolver = null;
             try { r(false); } catch (e) {}
           }
+          if (typeof window.onAdClose === 'function') window.onAdClose();
         });
       }
     } catch (e) {
       adInProgress = false;
+      try { loadInterstitialAd(); } catch (err) {}
       if (typeof interstitialResolver === 'function') {
         const r = interstitialResolver;
         interstitialResolver = null;
         try { r(false); } catch (err) {}
       }
+      if (typeof window.onAdClose === 'function') window.onAdClose();
     }
   }
 
@@ -273,20 +279,24 @@ const RuStoreSDK = (() => {
         p.catch(() => {
           adInProgress = false;
           rewardedLoaded = false;
+          try { loadRewardedAd(); } catch (e) {}
           if (typeof rewardedResolver === 'function') {
             const r = rewardedResolver;
             rewardedResolver = null;
             try { r(false); } catch (e) {}
           }
+          if (typeof window.onAdClose === 'function') window.onAdClose();
         });
       }
     } catch (e) {
       adInProgress = false;
+      try { loadRewardedAd(); } catch (err) {}
       if (typeof rewardedResolver === 'function') {
         const r = rewardedResolver;
         rewardedResolver = null;
         try { r(false); } catch (err) {}
       }
+      if (typeof window.onAdClose === 'function') window.onAdClose();
     }
   }
 

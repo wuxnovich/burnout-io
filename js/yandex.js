@@ -192,6 +192,16 @@ const YandexSDK = (() => {
     }
   }
 
+  // Межстраничная реклама в Яндекс Играх — это showFullscreenAdv.
+  // Отдельного метода interstitial нет, поэтому заглушки.
+  function canShowInterstitialAd() {
+    return false;
+  }
+
+  function showInterstitialAd(onClose) {
+    if (onClose) onClose();
+  }
+
   function canShowRewardedAd() {
     return !!(sdk && sdk.adv && sdk.adv.showRewardedVideo && !adInProgress);
   }
@@ -263,6 +273,8 @@ const YandexSDK = (() => {
     getLang,
     canShowFullscreenAd,
     showFullscreenAd,
+    canShowInterstitialAd,
+    showInterstitialAd,
     canShowRewardedAd,
     showRewardedAd
   };
