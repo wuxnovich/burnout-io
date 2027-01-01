@@ -3685,6 +3685,7 @@ function joinMpRoom(regionId, room) {
   document.getElementById('ingameSettingsIcon').style.display = 'flex';
   document.getElementById('resultModal').classList.remove('show');
   updateSnow();
+  reviveUsed = false;
   syncBackGuard();
   Multiplayer.start({
     name: nick,
@@ -3905,14 +3906,34 @@ function grantRevive() {
   syncBackGuard();
 }
 
+function grantReviveMp() {
+  if (reviveUsed) return;
+  if (!window.Multiplayer || !Multiplayer.active) return;
+  if (!Multiplayer.respawn()) return;
+  reviveUsed = true;
+  const btn = document.getElementById('btnRevive');
+  if (btn) btn.style.display = 'none';
+  document.getElementById('resultModal').classList.remove('show');
+  gameEnded = false;
+  running = true;
+  paused = false;
+  Platform.gameplayStart();
+  lastTime = performance.now();
+  perfLast = 0;
+  startLoop();
+  syncBackGuard();
+}
+
 function tryReviveWithAd() {
   if (reviveUsed || gameStartingWithAd || Platform.isAdInProgress()) return;
   const btn = document.getElementById('btnRevive');
   if (btn) btn.disabled = true;
   const done = () => { if (btn) btn.disabled = false; };
+  const isMp = !!(window.Multiplayer && Multiplayer.active);
+  const grant = isMp ? grantReviveMp : grantRevive;
   // Если рекламы на площадке нет (сайт, RuStore), возрождение сразу бесплатное.
-  if (!Platform.canShowRewardedAd()) { grantRevive(); done(); return; }
-  Platform.showRewardedAd(grantRevive, done);
+  if (!Platform.canShowRewardedAd()) { grant(); done(); return; }
+  Platform.showRewardedAd(grant, done);
 }
 
 // ===== Завершение игры =====
@@ -4013,7 +4034,8 @@ function showMpDeath(killer, cause) {
   `).join('');
 
   const reviveBtn = document.getElementById('btnRevive');
-  if (reviveBtn) reviveBtn.style.display = 'none';
+  if (reviveBtn) reviveBtn.style.display = reviveUsed ? 'none' : '';
+  if (reviveBtn) reviveBtn.disabled = false;
   modal.classList.add('show');
   syncBackGuard();
 }
