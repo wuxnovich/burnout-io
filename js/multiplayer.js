@@ -519,7 +519,7 @@
 
     if (Math.abs(s.tp - player.temp) > 6) player.temp = s.tp;
     if (s.iv > player.invuln) player.invuln = s.iv;
-    player.dashCooldown = Math.max(player.dashCooldown, s.dc);
+    if (s.dc > player.dashCooldown + 0.15) player.dashCooldown = s.dc;
     player.kills = s.k;
     if (typeof s.dmg === 'number') player.damageDealt = s.dmg;
   }
