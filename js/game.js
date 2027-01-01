@@ -3316,6 +3316,7 @@ let reviveUsed = false;
 let adPausedGame = false;
 let gamesSinceAd = 0;
 let gameStartingWithAd = false;
+let interstitialShownThisSession = false;
 const AD_EVERY_GAMES = 3;
 
 // Мосты для внешних модулей (mobile.js, yandex.js)
@@ -3435,6 +3436,8 @@ function initGame() {
   gameEnded = false;
   reviveUsed = false;
   gamesSinceAd++;
+  incrementSessionCount();
+  interstitialShownThisSession = false;
   streamTimer = 0;
   gameStartTime = performance.now();
   document.getElementById('resultModal').classList.remove('show');
@@ -3686,6 +3689,8 @@ function joinMpRoom(regionId, room) {
   document.getElementById('resultModal').classList.remove('show');
   updateSnow();
   reviveUsed = false;
+  incrementSessionCount();
+  interstitialShownThisSession = false;
   syncBackGuard();
   Multiplayer.start({
     name: nick,
@@ -3839,6 +3844,7 @@ function exitToMainMenu() {
   applySettingsToUI();
   updateSnow();
   syncBackGuard();
+  if (wasRunning) maybeShowInterstitialAd();
 }
 
 // ===== Лента смертей =====
@@ -3936,13 +3942,21 @@ function tryReviveWithAd() {
   Platform.showRewardedAd(grant, done);
 }
 
+function incrementSessionCount() {
+  try {
+    const n = parseInt(localStorage.getItem('burnout_session_count') || '0', 10) + 1;
+    localStorage.setItem('burnout_session_count', String(n));
+  } catch (e) {}
+}
+
 function maybeShowInterstitialAd() {
   try {
-    const n = parseInt(localStorage.getItem('burnout_death_count') || '0', 10) + 1;
-    localStorage.setItem('burnout_death_count', String(n));
-    if (n % 3 === 0 && Platform.canShowInterstitialAd()) {
-      Platform.showInterstitialAd(() => {});
-    }
+    if (interstitialShownThisSession) return;
+    const n = parseInt(localStorage.getItem('burnout_session_count') || '0', 10);
+    if (n % 3 !== 0) return;
+    if (!Platform.canShowInterstitialAd()) return;
+    interstitialShownThisSession = true;
+    Platform.showInterstitialAd(() => {});
   } catch (e) {}
 }
 
