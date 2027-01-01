@@ -14,6 +14,16 @@ const RuStoreSDK = (() => {
   let pay = null;
   let listenersAdded = false;
 
+  // Реклама (AdMob) для Android-сборки.
+  const REWARDED_AD_UNIT = 'ca-app-pub-3940256099942544/5224354917';
+  let admobInstance = null;
+  let rewardedAd = null;
+  let rewardedLoaded = false;
+  let rewardedLoading = false;
+  let rewardedEarned = false;
+  let rewardedResolver = null;
+  let adInProgress = false;
+
   function getPay() {
     if (pay) return pay;
     try {
@@ -60,7 +70,7 @@ const RuStoreSDK = (() => {
   }
 
   function isAdInProgress() {
-    return false;
+    return adInProgress;
   }
 
   function canShowFullscreenAd() {
@@ -71,12 +81,112 @@ const RuStoreSDK = (() => {
     if (onCloseCb) onCloseCb(false);
   }
 
+  function initAdMob() {
+    try {
+      if (window.admob) admobInstance = window.admob;
+      else if (window.AdMob) admobInstance = new window.AdMob();
+    } catch (e) { admobInstance = null; }
+    if (!admobInstance) return;
+    try {
+      const p = admobInstance.start();
+      const afterStart = () => { try { createRewardedAd(); } catch (e) {} };
+      if (p && typeof p.then === 'function') p.then(afterStart).catch(afterStart);
+      else afterStart();
+    } catch (e) {
+      try { createRewardedAd(); } catch (err) {}
+    }
+  }
+
+  function createRewardedAd() {
+    if (!admobInstance || !admobInstance.RewardedAd) return;
+    try {
+      rewardedAd = new admobInstance.RewardedAd({ adUnitId: REWARDED_AD_UNIT });
+    } catch (e) { rewardedAd = null; return; }
+    rewardedLoaded = false;
+    rewardedLoading = false;
+    rewardedEarned = false;
+    try {
+      rewardedAd.on('load', () => { rewardedLoaded = true; rewardedLoading = false; });
+    } catch (e) {}
+    try {
+      rewardedAd.on('reward', () => { rewardedEarned = true; });
+    } catch (e) {}
+    try {
+      rewardedAd.on('dismiss', () => {
+        const earned = rewardedEarned;
+        rewardedEarned = false;
+        rewardedLoaded = false;
+        adInProgress = false;
+        try { loadRewardedAd(); } catch (e) {}
+        if (typeof rewardedResolver === 'function') {
+          const r = rewardedResolver;
+          rewardedResolver = null;
+          try { r(earned); } catch (e) {}
+        }
+        if (typeof window.onAdClose === 'function') window.onAdClose();
+      });
+    } catch (e) {}
+    try {
+      rewardedAd.on('showfail', () => {
+        adInProgress = false;
+        rewardedLoaded = false;
+        if (typeof rewardedResolver === 'function') {
+          const r = rewardedResolver;
+          rewardedResolver = null;
+          try { r(false); } catch (e) {}
+        }
+        if (typeof window.onAdClose === 'function') window.onAdClose();
+      });
+    } catch (e) {}
+    try { loadRewardedAd(); } catch (e) {}
+  }
+
+  function loadRewardedAd() {
+    if (!rewardedAd || rewardedLoading || rewardedLoaded) return;
+    rewardedLoading = true;
+    try {
+      const p = rewardedAd.load();
+      if (p && typeof p.catch === 'function') p.catch(() => { rewardedLoading = false; });
+    } catch (e) { rewardedLoading = false; }
+  }
+
   function canShowRewardedAd() {
-    return false;
+    return !!(rewardedAd && rewardedLoaded);
   }
 
   function showRewardedAd(onReward, onClose) {
-    if (onClose) onClose();
+    if (!rewardedAd || !rewardedLoaded) {
+      if (onClose) onClose();
+      return;
+    }
+    rewardedEarned = false;
+    adInProgress = true;
+    if (typeof window.onAdOpen === 'function') window.onAdOpen();
+    rewardedResolver = (earned) => {
+      if (earned && onReward) onReward();
+      if (onClose) onClose();
+    };
+    try {
+      const p = rewardedAd.show();
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => {
+          adInProgress = false;
+          rewardedLoaded = false;
+          if (typeof rewardedResolver === 'function') {
+            const r = rewardedResolver;
+            rewardedResolver = null;
+            try { r(false); } catch (e) {}
+          }
+        });
+      }
+    } catch (e) {
+      adInProgress = false;
+      if (typeof rewardedResolver === 'function') {
+        const r = rewardedResolver;
+        rewardedResolver = null;
+        try { r(false); } catch (err) {}
+      }
+    }
   }
 
   function onPause() {
@@ -117,6 +227,8 @@ const RuStoreSDK = (() => {
           } catch (err) {}
         }, false);
         try { document.body.classList.add('in-rustore'); } catch (e) {}
+        // Инициализируем AdMob после готовности Cordova.
+        try { initAdMob(); } catch (e) {}
         resolve(true);
       };
       if (document.readyState !== 'loading' && window.cordova && window.cordova.platformId) {
