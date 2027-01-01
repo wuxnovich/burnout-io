@@ -206,8 +206,8 @@ RuStore принимает игры как Android-приложение (APK/AAB
 Готовый подписанный APK лежит в папке `rustore-build/` (она в `.gitignore`,
 в репозиторий не попадает):
 
-- `Burnout.io-0.0.18.apk` — приложение для загрузки в RuStore Консоль
-  (`io.github.wuxnovich.burnoutio`, версия 0.0.18, landscape, fullscreen);
+- `Burnout.io-0.0.19.apk` — приложение для загрузки в RuStore Консоль
+  (`io.github.wuxnovich.burnoutio`, версия 0.0.19, landscape, fullscreen);
 - `icon-512.png` — иконка 512×512 для карточки в магазине (копия `icon.png`);
 - `burnout-release.keystore` — ключ подписи, `KEYS.txt` — пароль и отпечаток.
   Ключ и пароль нужно хранить вечно: без них нельзя выпустить обновление.

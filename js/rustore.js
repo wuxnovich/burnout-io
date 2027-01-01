@@ -90,9 +90,10 @@ const RuStoreSDK = (() => {
   function getYandexAds() {
     if (yandexAds) return yandexAds;
     try {
-      if (window.YandexAds) yandexAds = window.YandexAds;
-      else if (window.cordova && window.cordova.plugins && window.cordova.plugins.YandexAds) yandexAds = window.cordova.plugins.YandexAds;
-    } catch (e) { yandexAds = null; }
+      if (window.YandexAds) { yandexAds = window.YandexAds; console.log('YandexAds: found window.YandexAds'); }
+      else if (window.cordova && window.cordova.plugins && window.cordova.plugins.YandexAds) { yandexAds = window.cordova.plugins.YandexAds; console.log('YandexAds: found cordova.plugins.YandexAds'); }
+      else { console.log('YandexAds: not found'); }
+    } catch (e) { yandexAds = null; console.log('YandexAds: error', e); }
     return yandexAds;
   }
 
@@ -103,10 +104,12 @@ const RuStoreSDK = (() => {
     yandexListenersAdded = true;
     const ev = ya.events.rewarded;
     window.addEventListener(ev.loaded, () => {
+      console.log('YandexAds: rewarded loaded');
       rewardedLoaded = true;
       rewardedLoading = false;
     });
-    window.addEventListener(ev.failedToLoad, () => {
+    window.addEventListener(ev.failedToLoad, (e) => {
+      console.log('YandexAds: rewarded failed to load', e);
       rewardedLoaded = false;
       rewardedLoading = false;
     });
@@ -172,16 +175,18 @@ const RuStoreSDK = (() => {
 
   function initYandexAds() {
     const ya = getYandexAds();
+    console.log('initYandexAds: ya=', !!ya);
     if (!ya) return;
     try {
       const p = ya.init({ rewardedBlockId: REWARDED_AD_UNIT, interstitialBlockId: INTERSTITIAL_AD_UNIT });
       const afterInit = () => {
-        try { addYandexListeners(); } catch (e) {}
-        try { loadRewardedAd(); } catch (e) {}
-        try { loadInterstitialAd(); } catch (e) {}
+        console.log('YandexAds: afterInit');
+        try { addYandexListeners(); } catch (e) { console.log('addYandexListeners error', e); }
+        try { loadRewardedAd(); } catch (e) { console.log('loadRewardedAd error', e); }
+        try { loadInterstitialAd(); } catch (e) { console.log('loadInterstitialAd error', e); }
       };
-      if (p && typeof p.then === 'function') p.then(afterInit).catch(afterInit);
-      else afterInit();
+      if (p && typeof p.then === 'function') p.then(() => { console.log('YandexAds: init resolved'); afterInit(); }).catch(e => { console.log('YandexAds: init rejected', e); afterInit(); });
+      else { console.log('YandexAds: init sync'); afterInit(); }
     } catch (e) {
       try { addYandexListeners(); } catch (err) {}
       try { loadRewardedAd(); } catch (err) {}
@@ -194,11 +199,12 @@ const RuStoreSDK = (() => {
     if (!ya || rewardedLoading || rewardedLoaded) return;
     rewardedLoading = true;
     try {
+      console.log('YandexAds: loadRewardedVideo called');
       const p = ya.loadRewardedVideo();
       if (p && typeof p.then === 'function') {
-        p.then(() => {}).catch(() => { rewardedLoading = false; });
+        p.then(() => { console.log('YandexAds: loadRewardedVideo resolved'); }).catch((e) => { console.log('YandexAds: loadRewardedVideo rejected', e); rewardedLoading = false; });
       }
-    } catch (e) { rewardedLoading = false; }
+    } catch (e) { console.log('YandexAds: loadRewardedVideo throw', e); rewardedLoading = false; }
   }
 
   function loadInterstitialAd() {
