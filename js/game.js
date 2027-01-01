@@ -3996,6 +3996,8 @@ function endGame(killer) {
 function showMpDeath(killer, cause) {
   if (gameEnded) return;
   gameEnded = true;
+  // В мультиплеере каждая смерть даёт одну попытку возрождения за рекламу.
+  reviveUsed = false;
   running = false;
   paused = false;
   document.getElementById('pauseModal').classList.remove('show');
@@ -4034,7 +4036,7 @@ function showMpDeath(killer, cause) {
   `).join('');
 
   const reviveBtn = document.getElementById('btnRevive');
-  if (reviveBtn) reviveBtn.style.display = reviveUsed ? 'none' : '';
+  if (reviveBtn) reviveBtn.style.display = '';
   if (reviveBtn) reviveBtn.disabled = false;
   modal.classList.add('show');
   syncBackGuard();
