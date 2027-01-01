@@ -16,12 +16,17 @@ const RuStoreSDK = (() => {
 
   // Реклама (Yandex Mobile Ads) для Android-сборки.
   // Тестовый блок rewarded video; перед публикацией заменить на реальный R-M-XXXXXX-Y.
+  // Тестовые блоки Яндекс (демо). Для продакшена заменить на реальные R-M-XXXXXX-Y.
   const REWARDED_AD_UNIT = 'demo-rewarded-yandex';
+  const INTERSTITIAL_AD_UNIT = 'demo-interstitial-yandex';
   let yandexAds = null;
   let rewardedLoaded = false;
   let rewardedLoading = false;
   let rewardedEarned = false;
   let rewardedResolver = null;
+  let interstitialLoaded = false;
+  let interstitialLoading = false;
+  let interstitialResolver = null;
   let adInProgress = false;
   let yandexListenersAdded = false;
 
@@ -131,22 +136,56 @@ const RuStoreSDK = (() => {
       }
       if (typeof window.onAdClose === 'function') window.onAdClose();
     });
+
+    // Interstitial
+    const iev = ya.events.interstitial;
+    window.addEventListener(iev.loaded, () => {
+      interstitialLoaded = true;
+      interstitialLoading = false;
+    });
+    window.addEventListener(iev.failedToLoad, () => {
+      interstitialLoaded = false;
+      interstitialLoading = false;
+    });
+    window.addEventListener(iev.failedToShow, () => {
+      adInProgress = false;
+      interstitialLoaded = false;
+      if (typeof interstitialResolver === 'function') {
+        const r = interstitialResolver;
+        interstitialResolver = null;
+        try { r(false); } catch (e) {}
+      }
+      if (typeof window.onAdClose === 'function') window.onAdClose();
+    });
+    window.addEventListener(iev.dismissed, () => {
+      interstitialLoaded = false;
+      adInProgress = false;
+      try { loadInterstitialAd(); } catch (e) {}
+      if (typeof interstitialResolver === 'function') {
+        const r = interstitialResolver;
+        interstitialResolver = null;
+        try { r(true); } catch (e) {}
+      }
+      if (typeof window.onAdClose === 'function') window.onAdClose();
+    });
   }
 
   function initYandexAds() {
     const ya = getYandexAds();
     if (!ya) return;
     try {
-      const p = ya.init({ rewardedBlockId: REWARDED_AD_UNIT });
+      const p = ya.init({ rewardedBlockId: REWARDED_AD_UNIT, interstitialBlockId: INTERSTITIAL_AD_UNIT });
       const afterInit = () => {
         try { addYandexListeners(); } catch (e) {}
         try { loadRewardedAd(); } catch (e) {}
+        try { loadInterstitialAd(); } catch (e) {}
       };
       if (p && typeof p.then === 'function') p.then(afterInit).catch(afterInit);
       else afterInit();
     } catch (e) {
       try { addYandexListeners(); } catch (err) {}
       try { loadRewardedAd(); } catch (err) {}
+      try { loadInterstitialAd(); } catch (err) {}
     }
   }
 
@@ -160,6 +199,56 @@ const RuStoreSDK = (() => {
         p.then(() => {}).catch(() => { rewardedLoading = false; });
       }
     } catch (e) { rewardedLoading = false; }
+  }
+
+  function loadInterstitialAd() {
+    const ya = getYandexAds();
+    if (!ya || interstitialLoading || interstitialLoaded) return;
+    interstitialLoading = true;
+    try {
+      const p = ya.loadInterstitial();
+      if (p && typeof p.then === 'function') {
+        p.then(() => {}).catch(() => { interstitialLoading = false; });
+      }
+    } catch (e) { interstitialLoading = false; }
+  }
+
+  function canShowInterstitialAd() {
+    return !!interstitialLoaded;
+  }
+
+  function showInterstitialAd(onClose) {
+    const ya = getYandexAds();
+    if (!ya || !interstitialLoaded) {
+      if (onClose) onClose();
+      return;
+    }
+    adInProgress = true;
+    if (typeof window.onAdOpen === 'function') window.onAdOpen();
+    interstitialResolver = (ok) => {
+      if (onClose) onClose(ok);
+    };
+    try {
+      const p = ya.showInterstitial();
+      if (p && typeof p.then === 'function') {
+        p.catch(() => {
+          adInProgress = false;
+          interstitialLoaded = false;
+          if (typeof interstitialResolver === 'function') {
+            const r = interstitialResolver;
+            interstitialResolver = null;
+            try { r(false); } catch (e) {}
+          }
+        });
+      }
+    } catch (e) {
+      adInProgress = false;
+      if (typeof interstitialResolver === 'function') {
+        const r = interstitialResolver;
+        interstitialResolver = null;
+        try { r(false); } catch (err) {}
+      }
+    }
   }
 
   function canShowRewardedAd() {
@@ -380,6 +469,8 @@ const RuStoreSDK = (() => {
     showFullscreenAd,
     canShowRewardedAd,
     showRewardedAd,
+    canShowInterstitialAd,
+    showInterstitialAd,
     getProducts,
     getPurchases,
     getPurchase,

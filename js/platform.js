@@ -40,7 +40,9 @@ const Platform = (() => {
     canShowFullscreenAd: () => false,
     showFullscreenAd: cb => { if (cb) cb(false); },
     canShowRewardedAd: () => false,
-    showRewardedAd: (onReward, onClose) => { if (onClose) onClose(); }
+    showRewardedAd: (onReward, onClose) => { if (onClose) onClose(); },
+    canShowInterstitialAd: () => false,
+    showInterstitialAd: (onClose) => { if (onClose) onClose(); }
   };
 
   let adapter = null;
@@ -114,6 +116,8 @@ const Platform = (() => {
     canShowFullscreenAd: () => !!call('canShowFullscreenAd'),
     showFullscreenAd: cb => call('showFullscreenAd', [cb]),
     canShowRewardedAd: () => !!call('canShowRewardedAd'),
-    showRewardedAd: (onReward, onClose) => call('showRewardedAd', [onReward, onClose])
+    showRewardedAd: (onReward, onClose) => call('showRewardedAd', [onReward, onClose]),
+    canShowInterstitialAd: () => !!call('canShowInterstitialAd'),
+    showInterstitialAd: (onClose) => call('showInterstitialAd', [onClose])
   };
 })();

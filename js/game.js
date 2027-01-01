@@ -3936,6 +3936,16 @@ function tryReviveWithAd() {
   Platform.showRewardedAd(grant, done);
 }
 
+function maybeShowInterstitialAd() {
+  try {
+    const n = parseInt(localStorage.getItem('burnout_death_count') || '0', 10) + 1;
+    localStorage.setItem('burnout_death_count', String(n));
+    if (n % 3 === 0 && Platform.canShowInterstitialAd()) {
+      Platform.showInterstitialAd(() => {});
+    }
+  } catch (e) {}
+}
+
 // ===== Завершение игры =====
 function endGame(killer) {
   if (gameEnded) return;
@@ -3988,6 +3998,7 @@ function endGame(killer) {
 
   modal.classList.add('show');
   syncBackGuard();
+  maybeShowInterstitialAd();
 }
 
 // ===== Смерть в мультиплеере =====
@@ -4040,6 +4051,7 @@ function showMpDeath(killer, cause) {
   if (reviveBtn) reviveBtn.disabled = false;
   modal.classList.add('show');
   syncBackGuard();
+  maybeShowInterstitialAd();
 }
 
 // ===== Бой =====
